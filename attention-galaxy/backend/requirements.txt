@@ -10,3 +10,5 @@ scikit-learn
 numpy
 pytest
 pytest-asyncio
+ctranslate2        # CPU int8 translation (galaxy/translate.py)
+sentencepiece
