@@ -1,4 +1,4 @@
-# Schemas (M1)
+# Schemas (M2)
 
 The contract between the backend (`backend/galaxy`) and the frontend (`frontend/`). Change it here first, then in code.
 
@@ -52,31 +52,41 @@ The frontend dev server proxies `/ws` and `/api` to port 8765, so the frontend c
  "items": [{"id": "bsky:at://...", "src": "b", "c": 12, "ts": 1764512345.1, "lang": "en"}]}
 ```
 - `src`: `"b"` Bluesky, `"w"` Wikipedia (short to save bandwidth).
-- `c`: cluster index, an integer `0..K-1` (K = 48 in M1).
+- `c`: the topic's slot, an integer `0..K_MAX-1` (K_MAX = 64), or **`-1` = unassigned**: the item fits no current topic (yet). Unassigned items are real items and are sent like any other; the view draws them as faint dust.
 - Capped at 150 items/s in total; above that the server sends a random sample, and the `status` message reports the true rates.
-- Deletes are not sent as items.
+- Deletes, and items removed as spam, duplicates or bot floods, are not sent.
 
-### `clusters`: cluster snapshot, every 2 s
+### `clusters`: topic snapshot, every 2 s
 ```json
 {"type": "clusters", "t": 1764512346.0,
- "clusters": [{"c": 12, "pos": [x, y, z], "size": 431.2, "rate": 3.4,
+ "clusters": [{"c": 12, "id": 873, "born": 1764511000.0, "state": "live",
+               "pos": [x, y, z], "size": 431.2, "rate": 3.4,
                "label": ["earthquake", "japan", "tsunami"], "samples": ["bsky:at://...", "wiki:enwiki:..."],
-               "mix": {"b": 0.8, "w": 0.2}}]}
+               "mix": {"b": 0.8, "w": 0.2}}],
+ "events": [{"type": "born", "c": 30, "id": 912},
+            {"type": "merged", "c": 7, "id": 455, "into": 12},
+            {"type": "retired", "c": 41, "id": 301}]}
 ```
-- Always all K clusters, indexed by `c`.
-- `pos`: 3D position, roughly within a sphere of radius 100.
+- The number of topics varies (0 to K_MAX = 64). Topics form when enough similar unassigned items gather, merge when two become near-identical, and retire when they go quiet. **Only live topics are listed**; a slot missing from the list has no topic.
+- `c`: slot index `0..63`, used by `items` and by the view's per-slot arrays. A slot is reused for a new topic only after it has been empty for at least 30 s, so the view has time to fade the old one out.
+- `id`: unique for the server's lifetime and never reused. If the same slot shows a different `id`, it is a different topic.
+- `born`: when the topic formed (Unix seconds).
+- `state`: `"new"` (formed in the last 60 s), `"live"`, or `"fading"` (shrinking toward retirement; it may still recover).
+- `pos`: 3D position, roughly within a sphere of radius 100. Similar topics are near each other.
 - `size`: time-decayed item count (half-life 30 min).
 - `rate`: items per minute over the last 60 s.
-- `label`: up to 3 keywords (top terms by count over the cluster's recent items, stopwords removed, multilingual-tolerant tokenization). May be empty early on.
+- `label`: up to 3 keywords (top terms by c-TF-IDF over the topic's recent items, stopwords removed; CJK text contributes character bigrams). May be empty for a brand-new topic.
 - `samples`: up to 3 recent item ids, for the detail panel to fetch text.
 - `mix`: share of recent items by source.
+- `events`: what happened since the previous `clusters` message. `born`: a new topic appeared in slot `c`. `merged`: the topic in slot `c` was absorbed into slot `into` (its dots should move there; slot `c` is then empty). `retired`: the topic in slot `c` ended (its dots should fade). Events are a hint for animation; the `clusters` list is always the full truth. On connect, `events` is empty.
 
 ### `status`: pipeline health, every 2 s
 ```json
 {"type": "status", "t": 1764512346.0, "mode": "live",
  "sources": {"bluesky": {"connected": true, "rate": 47.8, "last_ts": 1764512345.9},
              "wikipedia": {"connected": true, "rate": 9.1, "last_ts": 1764512345.2}},
- "lag_ms": 850, "embed_queue": 12, "embed_share": 1.0, "warming": false, "warm_progress": 1.0}
+ "lag_ms": 850, "embed_queue": 12, "embed_share": 1.0, "warming": false, "warm_progress": 1.0,
+ "topics": 37, "unassigned_share": 0.31, "removed_share": {"duplicate": 0.06, "spam": 0.01, "bot": 0.02, "short": 0.09}}
 ```
 - `mode`: `"live"` or `"replay"`. In replay, `t` is the replayed time.
 - `rate`: kept items per second over the last 10 s, after filtering.
@@ -84,7 +94,10 @@ The frontend dev server proxies `/ws` and `/api` to port 8765, so the frontend c
 - `embed_queue`: items waiting to be embedded (capped at 150 so the view stays near real time).
 - `embed_share`: share of kept items over the last 10 s that were embedded rather than dropped. Below 1 means the CPU can't keep up and Bluesky posts are being sampled; the status chip shows it.
 - `replay_t` (replay mode only): the recorded time of the item currently being replayed. `t` stays wall-clock time.
-- `warming`: `true` until the clusterer has seen enough items to fit (about 2,000 items or 60 s). While warming, the server sends only `status` messages (with `"warming": true` and `"warm_progress": 0.0..1.0`), no `items` or `clusters`.
+- `topics`: number of live topics.
+- `unassigned_share`: share of embedded items over the last 60 s that joined no topic.
+- `removed_share`: share of kept items over the last 60 s removed before embedding, by reason (`duplicate`: near-copy of a recent item; `spam`: spam patterns; `bot`: one account posting too much too fast; `short`: too little text to place by meaning, such as "lol" or "yes!").
+- `warming`: `true` until the clusterer has seen enough items to form its first topics (about 60 s). While warming, the server sends only `status` messages (with `"warming": true` and `"warm_progress": 0.0..1.0`), no `items` or `clusters`.
 
 On connect, the server immediately sends the latest `clusters` and `status` messages so a new client doesn't wait 2 s for something to draw.
 
