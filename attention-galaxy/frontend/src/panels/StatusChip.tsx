@@ -16,9 +16,13 @@ function sourceText(name: string, s: SourceStatus): string {
 
 function body(status: StatusMessage): string {
   const parts: string[] = []
-  if (status.mode === 'replay') parts.push(`replaying ${replayClock(status.t)}`)
+  if (status.mode === 'replay') parts.push(`replaying ${replayClock(status.replay_t ?? status.t)}`)
   else parts.push('live', `${(status.lag_ms / 1000).toFixed(1)} s behind`)
   parts.push(sourceText('Bluesky', status.sources.bluesky))
+  // When the embedder can't keep up, the server drops the oldest Bluesky posts; say so.
+  if (status.embed_share !== undefined && status.embed_share < 0.95) {
+    parts.push(`showing ${Math.round(status.embed_share * 100)}% of posts`)
+  }
   parts.push(sourceText('Wikipedia', status.sources.wikipedia))
   return parts.join(' · ')
 }

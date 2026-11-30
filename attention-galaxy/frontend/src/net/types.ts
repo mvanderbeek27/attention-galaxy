@@ -45,6 +45,10 @@ export interface StatusMessage {
   sources: { bluesky: SourceStatus; wikipedia: SourceStatus }
   lag_ms: number
   embed_queue: number
+  /** Share of kept items that were embedded (not dropped) over the last 10 s; < 1 means sampling. */
+  embed_share?: number
+  /** Replay mode only: the recorded time of the item being replayed (Unix seconds). */
+  replay_t?: number
   warming: boolean
   warm_progress: number
 }

@@ -121,15 +121,22 @@ class Clusterer:
         pos = pca.fit_transform(centers)
         if pos.shape[1] < 3:  # degenerate (tiny k)
             pos = np.hstack([pos, np.zeros((pos.shape[0], 3 - pos.shape[1]))])
+        # Whiten: PCA's first axis dominates, which flattens the galaxy into a line.
+        pos = pos / np.maximum(pos.std(axis=0, keepdims=True), 1e-9)
         # Keep the layout stable: rotate/flip the new axes to best match the previous layout
         # (orthogonal Procrustes), which fixes sign flips and axis swaps between refits.
         if self._pos_prev_basis is not None:
             u, _, vt = np.linalg.svd(pos.T @ self._pos_prev_basis)
             pos = pos @ (u @ vt)
         self._pos_prev_basis = pos.copy()
-        scale = RADIUS / max(float(np.linalg.norm(pos, axis=1).max()), 1e-9)
+        # Scale by a typical distance, not the farthest one, so a single outlier cluster can't
+        # squeeze the rest into the middle; then soft-clamp outliers to stay inside RADIUS.
+        r = np.linalg.norm(pos, axis=1)
+        scale = 0.6 * RADIUS / max(float(np.percentile(r, 80)), 1e-9)
         self._pos_scale = scale if self._pos_scale is None else 0.5 * self._pos_scale + 0.5 * scale
-        self._pos = pos * self._pos_scale
+        scaled = pos * self._pos_scale
+        r_scaled = np.maximum(np.linalg.norm(scaled, axis=1, keepdims=True), 1e-9)
+        self._pos = scaled * (RADIUS * np.tanh(r_scaled / RADIUS) / r_scaled)
 
     # ---- snapshot -----------------------------------------------------------
     def snapshot(self, now: Optional[float] = None) -> list[dict]:

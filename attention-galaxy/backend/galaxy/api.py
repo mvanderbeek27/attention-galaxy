@@ -139,6 +139,7 @@ class Hub:
             }
         st = {"type": "status", "t": round(now, 3), "mode": self.mode, "sources": sources,
               "lag_ms": int(self.lag_ms), "embed_queue": self.pipeline.size(),
+              "embed_share": self.pipeline.share(),
               "warming": self.clusterer.warming,
               "warm_progress": round(self.clusterer.warm_progress(now), 3)}
         for c in self.connectors:  # replay only: the recorded time of the current item
