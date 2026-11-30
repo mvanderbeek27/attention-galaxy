@@ -22,7 +22,7 @@ from .schema import Item
 
 log = logging.getLogger("galaxy.embed")
 
-DEFAULT_MODEL = "potion"
+DEFAULT_MODEL = os.environ.get("GALAXY_EMBEDDER", "potion")  # "minilm": better topics today, ~2 cores
 MINILM_NAME = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 MINILM_CACHE = "/home/max/.cache/fastembed"  # never /tmp (tmpfs = RAM)
 POTION_REPO = "minishlab/potion-multilingual-128M"
