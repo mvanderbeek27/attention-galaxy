@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useClusters, useFeed } from '../net/hooks'
-import type { ItemDetail } from '../net/types'
+import type { Selection } from '../App'
+import type { ItemDetail, WireCluster } from '../net/types'
 
 /** Only http(s) links are rendered as links; anything else is shown as no link. */
 function safeUrl(url: string | null): string | null {
@@ -49,21 +50,90 @@ function useSampleItems(ids: string[]): { items: ItemDetail[]; loading: boolean 
   return { items, loading: items.length < ids.length }
 }
 
-export function DetailPanel({ clusterId, onClose }: { clusterId: number; onClose: () => void }) {
+function formatAge(seconds: number): string {
+  if (seconds < 45) return 'just now'
+  const min = Math.round(seconds / 60)
+  if (min < 60) return `${min} min ago`
+  const h = Math.floor(min / 60)
+  const m = min % 60
+  return m === 0 ? `${h} h ago` : `${h} h ${m} min ago`
+}
+
+function topicTitle(c: Pick<WireCluster, 'label' | 'c'>): string {
+  return c.label.length > 0 ? c.label.join(' · ') : 'New topic'
+}
+
+export function DetailPanel({
+  sel,
+  onClose,
+  onOpen,
+}: {
+  sel: Selection
+  onClose: () => void
+  onOpen: (s: Selection) => void
+}) {
+  const feed = useFeed()
   const snapshot = useClusters()
-  const cluster = snapshot?.clusters.find((c) => c.c === clusterId)
+  // Match on id as well as slot: a reused slot is a different topic.
+  const cluster = snapshot?.clusters.find((c) => c.c === sel.slot && c.id === sel.id)
+  const lastSeen = useRef<WireCluster | null>(null)
+  if (cluster) lastSeen.current = cluster
   const sampleIds = (cluster?.samples ?? []).slice(0, 3)
   const { items, loading } = useSampleItems(sampleIds)
   const closeRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     closeRef.current?.focus()
-  }, [clusterId])
+  }, [sel.id])
 
-  if (!cluster) return null
+  if (!cluster) {
+    // Visibility of system status [[nielsen-usability-heuristics]]: say what happened
+    // instead of going blank, and offer the next step (open the survivor, or close).
+    // Follow merge chains in case the target itself merged since.
+    let targetId = sel.id
+    for (let i = 0; i < 6; i++) {
+      const fate = feed.fates.get(targetId)
+      if (fate?.kind !== 'merged') break
+      targetId = fate.intoId
+    }
+    const target =
+      targetId !== sel.id ? snapshot?.clusters.find((c) => c.id === targetId) : undefined
+    const was = lastSeen.current
+    return (
+      <aside className="detail" aria-label="Selected topic">
+        <div className="detail-head">
+          <h2 className="detail-ended-title">{was ? topicTitle(was) : 'Topic'}</h2>
+          <button ref={closeRef} className="detail-close" onClick={onClose} aria-label="Close (Esc)">
+            ×
+          </button>
+        </div>
+        <div className="detail-ended" role="status">
+          {target ? (
+            <>
+              <p>This topic merged into a larger one.</p>
+              <button
+                className="detail-open"
+                onClick={() => onOpen({ slot: target.c, id: target.id })}
+              >
+                Merged into {topicTitle(target)}
+                <span aria-hidden="true"> →</span>
+              </button>
+            </>
+          ) : (
+            <p>This topic has ended.</p>
+          )}
+          <button className="detail-dismiss" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </aside>
+    )
+  }
+  // "t" is the feed's clock (wall time live, replayed time in replay), so age is right in both.
+  const age = Math.max(0, (snapshot?.t ?? cluster.born) - cluster.born)
   const b = percent(cluster.mix.b)
   const w = 100 - b
-  const title = cluster.label.length > 0 ? cluster.label.join(' · ') : `Topic ${cluster.c}`
+  const title = topicTitle(cluster)
 
   return (
     <aside className="detail" aria-label="Selected topic">
@@ -73,6 +143,10 @@ export function DetailPanel({ clusterId, onClose }: { clusterId: number; onClose
           ×
         </button>
       </div>
+      <p className="detail-age">
+        Formed {formatAge(age)}
+        {cluster.state === 'fading' && ' · fading'}
+      </p>
       <dl className="detail-stats">
         <div>
           <dt>Rate</dt>

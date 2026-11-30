@@ -5,6 +5,7 @@ export type SourceCode = 'b' | 'w'
 export interface WireItem {
   id: string
   src: SourceCode
+  /** Topic slot, or -1 = unassigned (drawn as dust). */
   c: number
   ts: number
   lang: string | null
@@ -16,8 +17,16 @@ export interface ItemsMessage {
   items: WireItem[]
 }
 
+export type TopicState = 'new' | 'live' | 'fading'
+
 export interface WireCluster {
+  /** Slot 0..K_MAX-1. A slot can later hold a different topic (different `id`). */
   c: number
+  /** Unique for the server's lifetime, never reused. */
+  id: number
+  /** Unix seconds when the topic formed. */
+  born: number
+  state: TopicState
   pos: [number, number, number]
   size: number
   rate: number
@@ -26,10 +35,18 @@ export interface WireCluster {
   mix: { b: number; w: number }
 }
 
+export type TopicEvent =
+  | { type: 'born'; c: number; id: number }
+  | { type: 'merged'; c: number; id: number; into: number }
+  | { type: 'retired'; c: number; id: number }
+
 export interface ClustersMessage {
   type: 'clusters'
   t: number
+  /** Live topics only; a slot missing from the list has no topic. */
   clusters: WireCluster[]
+  /** What happened since the previous message (empty on connect). */
+  events?: TopicEvent[]
 }
 
 export interface SourceStatus {
@@ -51,6 +68,12 @@ export interface StatusMessage {
   replay_t?: number
   warming: boolean
   warm_progress: number
+  /** Number of live topics. */
+  topics?: number
+  /** Share of embedded items over the last 60 s that joined no topic. */
+  unassigned_share?: number
+  /** Share of kept items over the last 60 s removed before embedding, by reason. */
+  removed_share?: Partial<Record<'duplicate' | 'spam' | 'bot' | 'short', number>>
 }
 
 export type ServerMessage = ItemsMessage | ClustersMessage | StatusMessage
@@ -67,4 +90,5 @@ export interface ItemDetail {
 
 export type ConnState = 'connecting' | 'open' | 'closed'
 
-export const CLUSTER_COUNT = 48
+/** Number of topic slots (schemas.md: K_MAX). The shader's `#define K` must match. */
+export const K_MAX = 64

@@ -8,13 +8,17 @@ import {
   ShaderMaterial,
 } from 'three'
 import { useFeed } from '../net/hooks'
-import { CLUSTER_COUNT } from '../net/types'
+import { K_MAX } from '../net/types'
 import { nowSec } from './runtime'
 import { PARTICLE_FRAG, PARTICLE_VERT } from './shaders'
 import { sharedUniforms } from './uniforms'
 
 export const CAPACITY = 50_000
 const JITTER_SIGMA = 6
+// Dust (unassigned items): a short hop from the gate, scattered wide.
+const DUST_DIST_MIN = 25
+const DUST_DIST_SPAN = 20
+const DUST_SCATTER_SIGMA = 16
 const BATCH_SPREAD_S = 0.2 // spread a batch over its 200 ms window so arrivals are not clumped
 
 function gaussian(): number {
@@ -66,17 +70,24 @@ export function ParticleField() {
       const base = nowSec()
       for (let i = 0; i < n; i++) {
         const it = msg.items[i]
-        if (!(it.c >= 0 && it.c < CLUSTER_COUNT)) continue
+        const dust = it.c === -1
+        if (!dust && !(it.c >= 0 && it.c < K_MAX)) continue
         const slot = state.head
         state.head = (slot + 1) % CAPACITY
         state.pending = Math.min(CAPACITY, state.pending + 1)
         const m = slot * 3
         meta.array[m] = base + (i / n) * BATCH_SPREAD_S
         meta.array[m + 1] = it.src === 'w' ? 1 : 0
-        meta.array[m + 2] = it.c
-        jitter.array[m] = gaussian() * JITTER_SIGMA
-        jitter.array[m + 1] = gaussian() * JITTER_SIGMA
-        jitter.array[m + 2] = gaussian() * JITTER_SIGMA
+        meta.array[m + 2] = it.c // -1 = dust
+        if (dust) {
+          jitter.array[m] = DUST_DIST_MIN + Math.random() * DUST_DIST_SPAN
+          jitter.array[m + 1] = gaussian() * DUST_SCATTER_SIGMA
+          jitter.array[m + 2] = gaussian() * DUST_SCATTER_SIGMA
+        } else {
+          jitter.array[m] = gaussian() * JITTER_SIGMA
+          jitter.array[m + 1] = gaussian() * JITTER_SIGMA
+          jitter.array[m + 2] = gaussian() * JITTER_SIGMA
+        }
       }
     })
   }, [feed, state, meta, jitter])

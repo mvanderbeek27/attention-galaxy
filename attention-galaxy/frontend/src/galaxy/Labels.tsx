@@ -22,10 +22,12 @@ interface Entry {
   slot: number
   text: string
   className: string
+  /** Mark as newly formed. */
+  isNew?: boolean
 }
 
 /**
- * Text overlay: the gate names and labels for only the top 7 clusters by rate.
+ * Text overlay: the gate names and labels for only the top 7 live topics by rate (about the size of working memory, [[millers-law]]).
  * Positions come from the projection the scene writes each frame; the loop
  * here only moves existing DOM nodes, so React renders once per snapshot.
  */
@@ -40,12 +42,15 @@ export function Labels() {
     ]
     if (snapshot) {
       for (const c of topByRate(snapshot.clusters, LABEL_COUNT)) {
-        if (c.label.length === 0) continue
         list.push({
-          key: `c-${c.c}`,
+          // The id is in the key so a reused slot gets a fresh label element.
+          key: `c-${c.c}-${c.id}`,
           slot: c.c,
-          text: c.label.join(' · '),
+          text: c.label.length > 0 ? c.label.join(' · ') : 'New topic',
           className: 'cluster-label',
+          // Von Restorff: one small tag marks the newcomer among otherwise identical
+          // labels; it disappears by itself after 60 s (state flips to live). [[von-restorff-effect]]
+          isNew: c.state === 'new' && c.label.length > 0,
         })
       }
     }
@@ -76,7 +81,9 @@ export function Labels() {
           if (placed.some((r) => overlaps(r, rect))) visible = false
           else placed.push(rect)
         }
-        el.style.opacity = visible ? '1' : '0'
+        // Cluster labels follow their slot's fade so a dying topic is not named at full strength.
+        const fade = e.slot < SLOT_GATE_B ? runtime.slotAlpha[e.slot] : 1
+        el.style.opacity = visible ? fade.toFixed(2) : '0'
         el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, 14px)`
       }
       raf = requestAnimationFrame(loop)
@@ -97,6 +104,7 @@ export function Labels() {
           }}
         >
           {e.text}
+          {e.isNew && <span className="new-tag">new</span>}
         </div>
       ))}
     </div>
