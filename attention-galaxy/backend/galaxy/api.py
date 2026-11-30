@@ -21,6 +21,7 @@ from .embed import EmbedPipeline
 from .filters import ItemFilter
 from .rawlog import RawLogWriter
 from .schema import Item
+from .translate import get_translator
 
 log = logging.getLogger("galaxy.api")
 
@@ -248,6 +249,15 @@ class Hub:
             log.exception("connector %s crashed", type(conn).__name__)
 
 
+def wants_translation(text: str, lang: Optional[str]) -> bool:
+    """Skip English, and untagged text that is mostly ASCII letters (almost always English): the
+    catch-all model would paraphrase it into a fake 'translation'."""
+    if lang:
+        return not lang.lower().startswith("en")
+    letters = [ch for ch in text if ch.isalpha()]
+    return bool(letters) and sum(ch.isascii() for ch in letters) / len(letters) < 0.8
+
+
 def create_app(connectors: list[Connector], embedder, mode: str = "live",
                rawlog: Optional[RawLogWriter] = None, cfg: Optional[Config] = None) -> FastAPI:
     cfg = cfg or Config()
@@ -285,6 +295,23 @@ def create_app(connectors: list[Connector], embedder, mode: str = "live",
                 out.append({"id": it.id, "source": it.source, "text": it.text, "lang": it.lang,
                             "url": it.url, "ts_event": it.ts_event})
         return {"items": out}
+
+    @app.get("/api/translate")
+    async def translate_items(ids: str = Query("")):
+        """English translations of the given items (only what a person is reading: the detail panel's
+        samples). On demand only: translating every incoming post would cost more than a core."""
+        found = [it for it in (hub.buffer.get(i.strip()) for i in ids.split(",")[:10]) if it is not None]
+        todo = [it for it in found if wants_translation(it.text, it.lang)]
+        if not todo:
+            return {"translations": {}}
+        try:
+            out = await asyncio.to_thread(get_translator().translate, [it.text for it in todo],
+                                          [it.lang for it in todo])
+        except Exception:
+            log.exception("translation failed")
+            return {"translations": {}}
+        return {"translations": {it.id: {"text": tr, "from": it.lang}
+                                 for it, tr in zip(todo, out) if tr}}
 
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket):

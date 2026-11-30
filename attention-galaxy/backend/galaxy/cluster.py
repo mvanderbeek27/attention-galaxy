@@ -64,10 +64,18 @@ class TopicParams:
     # (member-to-member similarity is roughly the square of member-to-centroid similarity);
     # linked groups of min_topic_size or more core items become candidates.
     novel_power: float = 2.0
+    # Subtract the mean embedding (fitted once on the warm-up buffer, then frozen) and re-normalize.
+    # Static embeddings (model2vec) share a common direction: the average post has cosine ~0.3 with
+    # the mean vector, so a topic made of generic chatter gets a centroid near that direction and
+    # swallows everything once thresholds loosen. Centering removes that attractor.
+    center: bool = True
     reduce_dims: int = 24
-    threshold_pct: float = 10.0     # join threshold = this percentile of founders' similarity
-    assign_floor: float = 0.0       # never accept a join below this similarity
-    min_cohesion: float = 0.0       # reject candidate topics whose mean similarity is lower
+    # Tuned for potion (model2vec) with centering on, on the recorded hours 17 and 19 (bench/topic_eval.py).
+    # The floor is what keeps topics tight: without it, topics are born tight and then go loose as
+    # weakly similar posts join (pct 5 alone: 63% of topic mass in topics with cohesion < 0.5).
+    threshold_pct: float = 5.0      # join threshold = this percentile of founders' similarity
+    assign_floor: float = 0.45      # never accept a join below this similarity
+    min_cohesion: float = 0.55      # reject candidate topics whose mean similarity is lower
     # Adaptive guard against topics made of chatter: a candidate's cohesion (mean similarity of its
     # members to its centroid) must reach the median live topic's join threshold; with no topics
     # yet (warm-up), it must reach warm_cohesion_ratio x the round's median candidate cohesion.
@@ -216,6 +224,7 @@ class Clusterer:
         self._basis_by_id: dict[int, np.ndarray] = {}
         self._pos_scale: Optional[float] = None
         self._layout_t = -math.inf
+        self._mean: Optional[np.ndarray] = None  # frozen embedding mean (see TopicParams.center)
 
     # ---- state --------------------------------------------------------------
     @property
@@ -251,7 +260,7 @@ class Clusterer:
     def add(self, items: list[Item], vecs: np.ndarray, now: Optional[float] = None) -> Optional[list[int]]:
         """Assign a batch. Returns slots (-1 = unassigned), or None while warming up."""
         now = time.time() if now is None else now
-        vecs = np.asarray(vecs, dtype=np.float32)
+        vecs = self._centered(np.asarray(vecs, dtype=np.float32))
         if self.warming:
             if self._warm_start is None:
                 self._warm_start = now
@@ -282,6 +291,21 @@ class Clusterer:
             self._outcomes.append((now, bool(has[i])))
         return out
 
+    def _centered(self, vecs: np.ndarray) -> np.ndarray:
+        if self._mean is None:
+            return vecs
+        y = vecs - self._mean
+        return (y / np.maximum(np.linalg.norm(y, axis=-1, keepdims=True), 1e-9)).astype(np.float32)
+
+    def _fit_center(self) -> None:
+        """Freeze the mean of the warm-up buffer and move the buffered vectors into centered space."""
+        if not self.p.center or self._mean is not None or not self.buffer:
+            return
+        self._mean = np.stack([e.vec for e in self.buffer]).mean(axis=0).astype(np.float32)
+        Y = self._centered(np.stack([e.vec for e in self.buffer]))
+        for e, y in zip(self.buffer, Y):
+            e.vec = y
+
     # ---- discovery ----------------------------------------------------------
     def discovery_due(self, now: Optional[float] = None) -> bool:
         now = time.time() if now is None else now
@@ -298,6 +322,7 @@ class Clusterer:
 
     def prepare_discovery(self, now: Optional[float] = None) -> Optional[DiscoveryJob]:
         now = time.time() if now is None else now
+        self._fit_center()
         self._last_discovery = now
         while self.buffer and (self.buffer[0].taken or self.buffer[0].t < now - self.p.buffer_age_s):
             self.buffer.popleft()

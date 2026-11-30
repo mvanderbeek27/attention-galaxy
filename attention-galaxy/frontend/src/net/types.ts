@@ -79,6 +79,13 @@ export interface StatusMessage {
 export type ServerMessage = ItemsMessage | ClustersMessage | StatusMessage
 
 /** One entry of GET /api/items?ids= */
+/** GET /api/translate result: English text per item id, only for items that were translated. */
+export interface Translation {
+  text: string
+  /** Source language tag as the feed gave it, or null when the post had none. */
+  from: string | null
+}
+
 export interface ItemDetail {
   id: string
   source: 'bluesky' | 'wikipedia'

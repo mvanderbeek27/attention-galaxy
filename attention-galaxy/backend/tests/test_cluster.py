@@ -24,8 +24,9 @@ def noise(rng, n):
 
 
 def warmed(rng, centers, params=None):
-    """Warm up on 300 topic items plus 100 random ones (real buffers always have background)."""
-    cl = Clusterer(params or TopicParams(warm_items=400, warm_min=100, warm_seconds=60))
+    """Warm up on 300 topic items plus 100 random ones (real buffers always have background).
+    These synthetic vectors have no shared direction, so centering is off (tested on its own below)."""
+    cl = Clusterer(params or TopicParams(warm_items=400, warm_min=100, warm_seconds=60, center=False))
     X, lab = make_data(rng, centers, 300)
     items = [mk(i, text=f"topicword{lab[i]} filler{i}") for i in range(300)]
     items += [mk(500 + i, text=f"random{i} chatter") for i in range(100)]
@@ -136,3 +137,28 @@ def test_noise_buffer_makes_no_topics():
     out = cl.add([mk(7000 + i) for i in range(400)], noise(rng, 400), now=1010.0)
     assert out == [-1] * 400
     assert cl.discover(now=1041.0) == 0 and len(cl.topics()) == 5
+
+
+def test_centering_removes_shared_direction():
+    """Like static embeddings, every vector carries one common direction; the frozen warm-up mean removes it."""
+    rng = np.random.default_rng(6)
+    common = unit(rng.normal(size=DIM))
+    centers = unit(rng.normal(size=(4, DIM)))
+
+    def with_common(X):
+        return unit(X + 0.8 * common).astype(np.float32)
+
+    cl = Clusterer(TopicParams(warm_items=400, warm_min=100, warm_seconds=60))
+    X, lab = make_data(rng, centers, 300)
+    items = [mk(i, text=f"topicword{lab[i]} filler{i}") for i in range(300)]
+    items += [mk(500 + i, text=f"random{i} chatter") for i in range(100)]
+    cl.add(items, with_common(np.vstack([X, noise(rng, 100)])), now=1000.0)
+    assert cl.discover(now=1000.0) == 4
+    assert float(unit(cl._mean) @ common) > 0.9
+    # background posts share the common direction but must stay unassigned
+    out = cl.add([mk(2000 + i) for i in range(50)], with_common(noise(rng, 50)), now=1001.0)
+    assert sum(c >= 0 for c in out) <= 5
+    X2, lab2 = make_data(rng, centers, 80)
+    out = cl.add([mk(3000 + i) for i in range(80)], with_common(X2), now=1002.0)
+    assert sum(c >= 0 for c in out) >= 60
+    assert all(len({c for c, l in zip(out, lab2) if l == k and c >= 0}) <= 1 for k in range(4))

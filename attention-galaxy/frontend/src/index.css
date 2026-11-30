@@ -275,6 +275,24 @@ body,
   color: var(--blue);
 }
 
+/* Machine translation under a non-English sample: quieter than the original, set off by a rule. */
+.sample-tr {
+  margin: 6px 0 4px;
+  padding-left: 8px;
+  border-left: 2px solid var(--border);
+}
+
+.sample-tr-label {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.samples .sample-tr p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
 @media (max-width: 600px) {
   .detail {
     top: auto;

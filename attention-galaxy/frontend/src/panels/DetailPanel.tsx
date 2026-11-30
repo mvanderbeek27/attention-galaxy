@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useClusters, useFeed } from '../net/hooks'
 import type { Selection } from '../App'
-import type { ItemDetail, WireCluster } from '../net/types'
+import type { ItemDetail, Translation, WireCluster } from '../net/types'
 
 /** Only http(s) links are rendered as links; anything else is shown as no link. */
 function safeUrl(url: string | null): string | null {
@@ -50,6 +50,56 @@ function useSampleItems(ids: string[]): { items: ItemDetail[]; loading: boolean 
   return { items, loading: items.length < ids.length }
 }
 
+/** English translations for the shown samples, fetched once per id (a miss is cached as null). */
+function useTranslations(items: ItemDetail[]): Map<string, Translation | null> {
+  const feed = useFeed()
+  const cache = useRef(new Map<string, Translation | null>())
+  const [, bump] = useState(0)
+  // English posts never need a request; untagged ones may be any language, so the backend decides.
+  const want = items.filter((it) => !it.lang?.toLowerCase().startsWith('en')).map((it) => it.id)
+  const key = want.join(',')
+
+  useEffect(() => {
+    const missing = want.filter((id) => !cache.current.has(id))
+    if (missing.length === 0) return
+    let cancelled = false
+    feed
+      .fetchTranslations(missing)
+      .then((found) => {
+        if (cancelled) return
+        for (const id of missing) cache.current.set(id, found[id] ?? null)
+        bump((n) => n + 1)
+      })
+      .catch(() => {
+        // No translation is fine: the original text is already on screen.
+      })
+    return () => {
+      cancelled = true
+    }
+    // `key` stands in for `want`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [feed, key])
+
+  return cache.current
+}
+
+const languageNames = (() => {
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'language' })
+  } catch {
+    return null
+  }
+})()
+
+function languageName(tag: string | null): string {
+  if (!tag) return 'another language'
+  try {
+    return languageNames?.of(tag) ?? tag
+  } catch {
+    return tag
+  }
+}
+
 function formatAge(seconds: number): string {
   if (seconds < 45) return 'just now'
   const min = Math.round(seconds / 60)
@@ -80,6 +130,7 @@ export function DetailPanel({
   if (cluster) lastSeen.current = cluster
   const sampleIds = (cluster?.samples ?? []).slice(0, 3)
   const { items, loading } = useSampleItems(sampleIds)
+  const translations = useTranslations(items)
   const closeRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
@@ -175,7 +226,19 @@ export function DetailPanel({
           return (
             <li key={it.id}>
               <span className="sample-src">{it.source === 'bluesky' ? '● Bluesky' : '◆ Wikipedia'}</span>
-              <p>{it.text}</p>
+              <p lang={it.lang ?? undefined}>{it.text}</p>
+              {(() => {
+                // Original first, translation underneath: the text being read never jumps when it arrives.
+                const tr = translations.get(it.id)
+                return (
+                  tr && (
+                    <div className="sample-tr">
+                      <span className="sample-tr-label">Translated from {languageName(tr.from)}</span>
+                      <p lang="en">{tr.text}</p>
+                    </div>
+                  )
+                )
+              })()}
               {href && (
                 <a href={href} target="_blank" rel="noopener noreferrer">
                   Open original

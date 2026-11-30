@@ -1,6 +1,6 @@
 import { Feed } from './feed'
 import { K_MAX } from './types'
-import type { ItemDetail, SourceCode, TopicEvent, WireCluster, WireItem } from './types'
+import type { ItemDetail, SourceCode, TopicEvent, Translation, WireCluster, WireItem } from './types'
 
 // In-browser stand-in for the backend (enabled with ?mock=1). It emits
 // schema-exact messages (docs/schemas.md, M2): ~50 Bluesky + ~10 Wikipedia
@@ -100,6 +100,10 @@ export class MockFeed extends Feed {
       if (item) out.push(item)
     }
     return out
+  }
+
+  async fetchTranslations(): Promise<Record<string, Translation>> {
+    return {}
   }
 
   close(): void {

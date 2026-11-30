@@ -99,3 +99,36 @@ def test_warming_status_only():
             m = ws.receive_json()
             assert m["type"] == "status" and m["warming"] is True
             assert 0.0 <= m["warm_progress"] < 1.0
+
+
+def test_wants_translation():
+    from galaxy.api import wants_translation
+    assert not wants_translation("hello there", "en") and not wants_translation("hi", "en-US")
+    assert wants_translation("Hola mundo", "es")
+    assert not wants_translation("plain english with no tag", None)
+    assert wants_translation("今日はいい天気ですね", None)
+
+
+def test_translate_endpoint_only_non_english(monkeypatch):
+    import galaxy.api as api
+
+    class FakeTranslator:
+        calls = []
+
+        def translate(self, texts, langs):
+            self.calls.append(list(langs))
+            return [f"EN:{t}" for t in texts]
+
+    fake = FakeTranslator()
+    monkeypatch.setattr(api, "get_translator", lambda: fake)
+    app = create_app([FakeSource()], FakeEmbedder(), mode="live", rawlog=None, cfg=Config())
+    with TestClient(app) as client:
+        buf = app.state.hub.buffer
+        buf["t:en"] = Item("t:en", "bluesky", "post", 1.0, 1.0, "good morning all", "en", None, {})
+        buf["t:es"] = Item("t:es", "bluesky", "post", 1.0, 1.0, "buenos días a todos", "es", None, {})
+        # English items never reach the model
+        assert client.get("/api/translate", params={"ids": "t:en,nope"}).json() == {"translations": {}}
+        assert fake.calls == []
+        got = client.get("/api/translate", params={"ids": "t:en,t:es"}).json()["translations"]
+        assert got == {"t:es": {"text": "EN:buenos días a todos", "from": "es"}}
+        assert fake.calls == [["es"]]

@@ -1,5 +1,5 @@
-import { Feed, fetchItemsFromApi } from './feed'
-import type { ItemDetail, ServerMessage } from './types'
+import { Feed, fetchItemsFromApi, fetchTranslationsFromApi } from './feed'
+import type { ItemDetail, ServerMessage, Translation } from './types'
 
 const MIN_DELAY_MS = 500
 const MAX_DELAY_MS = 10_000
@@ -18,6 +18,10 @@ export class WsFeed extends Feed {
 
   fetchItems(ids: string[]): Promise<ItemDetail[]> {
     return fetchItemsFromApi(ids)
+  }
+
+  fetchTranslations(ids: string[]): Promise<Record<string, Translation>> {
+    return fetchTranslationsFromApi(ids)
   }
 
   close(): void {

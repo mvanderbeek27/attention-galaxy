@@ -5,6 +5,7 @@ import type {
   ItemsMessage,
   ServerMessage,
   StatusMessage,
+  Translation,
 } from './types'
 
 /** What happened to a topic that left the list, learned from `clusters` events. */
@@ -41,6 +42,8 @@ export abstract class Feed {
   readonly fates = new Map<number, Fate>()
 
   abstract fetchItems(ids: string[]): Promise<ItemDetail[]>
+  /** English translations for non-English items, on demand (the backend skips English ones). */
+  abstract fetchTranslations(ids: string[]): Promise<Record<string, Translation>>
   abstract close(): void
 
   protected dispatch(msg: ServerMessage): void {
@@ -87,4 +90,13 @@ export async function fetchItemsFromApi(ids: string[]): Promise<ItemDetail[]> {
   if (!res.ok) throw new Error(`items request failed: ${res.status}`)
   const body = (await res.json()) as { items?: ItemDetail[] }
   return Array.isArray(body.items) ? body.items : []
+}
+
+/** GET /api/translate?ids=... against the real backend. */
+export async function fetchTranslationsFromApi(ids: string[]): Promise<Record<string, Translation>> {
+  if (ids.length === 0) return {}
+  const res = await fetch(`/api/translate?ids=${ids.map(encodeURIComponent).join(',')}`)
+  if (!res.ok) throw new Error(`translate request failed: ${res.status}`)
+  const body = (await res.json()) as { translations?: Record<string, Translation> }
+  return body.translations && typeof body.translations === 'object' ? body.translations : {}
 }
