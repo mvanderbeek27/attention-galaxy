@@ -7,3 +7,4 @@ dist/
 attention-galaxy/data/
 *.duckdb
 .env
+.claude/
