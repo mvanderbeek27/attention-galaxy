@@ -76,11 +76,12 @@ The frontend dev server proxies `/ws` and `/api` to port 8765, so the frontend c
 {"type": "status", "t": 1764512346.0, "mode": "live",
  "sources": {"bluesky": {"connected": true, "rate": 47.8, "last_ts": 1764512345.9},
              "wikipedia": {"connected": true, "rate": 9.1, "last_ts": 1764512345.2}},
- "lag_ms": 850, "embed_queue": 12}
+ "lag_ms": 850, "embed_queue": 12, "warming": false, "warm_progress": 1.0}
 ```
 - `mode`: `"live"` or `"replay"`. In replay, `t` is the replayed time.
 - `rate`: kept items per second over the last 10 s, after filtering.
 - `lag_ms`: median of (time sent − `ts_event`) over the last batch; how far "now" in the view is behind reality.
+- `warming`: `true` until the clusterer has seen enough items to fit (about 2,000 items or 60 s). While warming, the server sends only `status` messages (with `"warming": true` and `"warm_progress": 0.0..1.0`), no `items` or `clusters`.
 
 On connect, the server immediately sends the latest `clusters` and `status` messages so a new client doesn't wait 2 s for something to draw.
 
