@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { useClusters, useFeed } from '../net/hooks'
 import { ClusterGlows } from './ClusterGlows'
+import { FrameLimiter } from './FrameLimiter'
 import { Marker } from './Marker'
 import { ParticleField } from './ParticleField'
 import { SceneRig } from './SceneRig'
@@ -40,10 +41,12 @@ export function GalaxyScene({
   return (
     <Canvas
       camera={{ position: [0, 70, 340], fov: 50, near: 1, far: 3000 }}
-      dpr={[1, 1.5]}
+      dpr={[1, 1.25]}
+      frameloop="never"
       gl={{ antialias: false, powerPreference: 'high-performance' }}
       onCreated={({ gl }) => gl.setClearColor('#05060a')}
     >
+      <FrameLimiter />
       <Stars />
       <ParticleField />
       <ClusterGlows clusters={snapshot?.clusters ?? []} selected={selected} />

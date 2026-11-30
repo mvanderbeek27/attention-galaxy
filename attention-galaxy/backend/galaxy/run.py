@@ -1,19 +1,30 @@
 """Entry point: python -m galaxy.run --live | --replay DIR --hour YYYY-MM-DDTHH --speed N"""
 from __future__ import annotations
 
-import argparse
-import logging
-from pathlib import Path
+import os
 
-import uvicorn
+# Keep the backend a polite neighbour on a laptop. These must be set before numpy, sklearn or
+# onnxruntime load: their BLAS/OpenMP pools default to one thread per core, so a single PCA or
+# HDBSCAN call fanned out over all 12 cores and fought the browser for CPU.
+# GALAXY_THREADS overrides the cap (default 2); GALAXY_NICE the scheduling priority (default 10).
+_THREADS = os.environ.get("GALAXY_THREADS", "2")
+for _var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS",
+             "RAYON_NUM_THREADS", "TOKENIZERS_PARALLELISM"):
+    os.environ.setdefault(_var, "false" if _var == "TOKENIZERS_PARALLELISM" else _THREADS)
 
-from .api import LazyEmbedder, create_app
-from .connectors.base import file_gap_sink
-from .connectors.jetstream import JetstreamConnector
-from .connectors.wikimedia import WikimediaConnector
-from .embed import Embedder
-from .rawlog import DEFAULT_RAW_DIR, RawLogWriter
-from .replay import ReplayConnector
+import argparse  # noqa: E402
+import logging  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+import uvicorn  # noqa: E402
+
+from .api import LazyEmbedder, create_app  # noqa: E402
+from .connectors.base import file_gap_sink  # noqa: E402
+from .connectors.jetstream import JetstreamConnector  # noqa: E402
+from .connectors.wikimedia import WikimediaConnector  # noqa: E402
+from .embed import Embedder  # noqa: E402
+from .rawlog import DEFAULT_RAW_DIR, RawLogWriter  # noqa: E402
+from .replay import ReplayConnector  # noqa: E402
 
 
 def build_app(args: argparse.Namespace):
@@ -41,6 +52,11 @@ def main() -> None:
     if args.replay and not args.hour:
         p.error("--replay needs --hour")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    try:
+        os.nice(int(os.environ.get("GALAXY_NICE", "10")))  # interactive apps win when CPU is short
+    except OSError:
+        pass
+    logging.getLogger(__name__).info("threads capped at %s per pool, nice %d", _THREADS, os.nice(0))
     uvicorn.run(build_app(args), host=args.host, port=args.port, log_level="info")
 
 

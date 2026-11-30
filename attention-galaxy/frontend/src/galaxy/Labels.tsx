@@ -1,3 +1,4 @@
+import { frameDue } from './FrameLimiter'
 import { useEffect, useMemo, useRef } from 'react'
 import { useClusters } from '../net/hooks'
 import { SLOT_GATE_B, SLOT_GATE_W, runtime } from './runtime'
@@ -66,7 +67,14 @@ export function Labels() {
     // (gates, then clusters by rate), so a label that would overlap a
     // higher-priority one is hidden rather than drawn on top of it.
     const placed: Rect[] = []
-    const loop = () => {
+    // Label sizes only change when their text does, so measure each element once and cache it.
+    // Reading offsetWidth after writing styles forced a layout per label per frame.
+    const sizes = new WeakMap<HTMLElement, { w: number; h: number; text: string }>()
+    let last = 0
+    const loop = (t: number) => {
+      raf = requestAnimationFrame(loop)
+      if (!frameDue(t, last)) return
+      last = t
       placed.length = 0
       for (const e of entriesRef.current) {
         const el = els.current.get(e.key)
@@ -75,18 +83,21 @@ export function Labels() {
         const y = runtime.screen[e.slot * 3 + 1]
         let visible = runtime.screen[e.slot * 3 + 2] > 0
         if (visible) {
-          const w = el.offsetWidth
-          const h = el.offsetHeight
-          const rect = { x0: x - w / 2 - LABEL_PAD, x1: x + w / 2 + LABEL_PAD, y0: y + 14 - LABEL_PAD, y1: y + 14 + h + LABEL_PAD }
+          let sz = sizes.get(el)
+          if (!sz || sz.text !== el.textContent) {
+            sz = { w: el.offsetWidth, h: el.offsetHeight, text: el.textContent ?? '' }
+            sizes.set(el, sz)
+          }
+          const rect = { x0: x - sz.w / 2 - LABEL_PAD, x1: x + sz.w / 2 + LABEL_PAD, y0: y + 14 - LABEL_PAD, y1: y + 14 + sz.h + LABEL_PAD }
           if (placed.some((r) => overlaps(r, rect))) visible = false
           else placed.push(rect)
         }
         // Cluster labels follow their slot's fade so a dying topic is not named at full strength.
         const fade = e.slot < SLOT_GATE_B ? runtime.slotAlpha[e.slot] : 1
-        el.style.opacity = visible ? fade.toFixed(2) : '0'
-        el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, 14px)`
+        const opacity = visible ? fade.toFixed(2) : '0'
+        if (el.style.opacity !== opacity) el.style.opacity = opacity
+        if (visible) el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, 14px)`
       }
-      raf = requestAnimationFrame(loop)
     }
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
