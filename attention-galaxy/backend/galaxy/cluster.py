@@ -68,6 +68,10 @@ class TopicParams:
     threshold_pct: float = 10.0     # join threshold = this percentile of founders' similarity
     assign_floor: float = 0.0       # never accept a join below this similarity
     min_cohesion: float = 0.0       # reject candidate topics whose mean similarity is lower
+    # Adaptive guard against topics made of chatter: a candidate's cohesion (mean similarity of its
+    # members to its centroid) must reach the median live topic's join threshold; with no topics
+    # yet (warm-up), it must reach warm_cohesion_ratio x the round's median candidate cohesion.
+    warm_cohesion_ratio: float = 0.85
     merge_share: float = 0.6
     merge_interval: float = 10.0
     retire_size: float = 3.0
@@ -312,9 +316,10 @@ class Clusterer:
         now = time.time() if now is None else now
         born = 0
         made_room = False
+        floor = self._cohesion_floor(cands)
         for cand in cands:
             members = [job.entries[i] for i in cand.idx if not job.entries[i].taken]
-            if len(members) < self.p.min_topic_size or cand.cohesion < self.p.min_cohesion:
+            if len(members) < self.p.min_topic_size or cand.cohesion < floor:
                 continue
             M = np.stack([e.vec for e in members])
             target = self._absorber(M)
@@ -345,6 +350,16 @@ class Clusterer:
             self._has_topics = True
             self.update_layout(now, force=True)
         return born
+
+    def _cohesion_floor(self, cands: list[Candidate]) -> float:
+        alive = self.topics()
+        if alive:
+            ref = float(np.median([max(t.threshold, self.p.assign_floor) for t in alive]))
+        elif cands:
+            ref = self.p.warm_cohesion_ratio * float(np.median([c.cohesion for c in cands]))
+        else:
+            ref = 0.0
+        return max(self.p.min_cohesion, ref)
 
     def discover(self, now: Optional[float] = None) -> int:
         """Synchronous prepare + run + apply (tests, offline evaluation)."""
