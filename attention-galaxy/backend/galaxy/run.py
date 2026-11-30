@@ -54,8 +54,8 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     try:
         os.nice(int(os.environ.get("GALAXY_NICE", "10")))  # interactive apps win when CPU is short
-    except OSError:
-        pass
+    except (OSError, ValueError) as e:
+        logging.getLogger(__name__).warning("could not lower priority: %s", e)
     logging.getLogger(__name__).info("threads capped at %s per pool, nice %d", _THREADS, os.nice(0))
     uvicorn.run(build_app(args), host=args.host, port=args.port, log_level="info")
 

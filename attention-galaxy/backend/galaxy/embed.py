@@ -83,12 +83,12 @@ class Embedder:
             rows, dim = sl.get_shape()
             step = 50_000
             scale = max(float(np.abs(sl[r:min(r + step, rows)]).max()) for r in range(0, rows, step)) / 127.0
-            out = np.lib.format.open_memmap(str(dst) + ".tmp.npy", mode="w+", dtype=np.int8, shape=(rows, dim))
+            out = np.lib.format.open_memmap(f"{dst}.{os.getpid()}.tmp.npy", mode="w+", dtype=np.int8, shape=(rows, dim))
             for r in range(0, rows, step):
                 out[r:r + step] = np.clip(np.rint(sl[r:min(r + step, rows)] / scale), -127, 127).astype(np.int8)
             out.flush()
             del out
-        os.replace(str(dst) + ".tmp.npy", dst)
+        os.replace(f"{dst}.{os.getpid()}.tmp.npy", dst)
 
     def _load_minilm(self, cache_dir: str, threads: int) -> None:
         from fastembed import TextEmbedding

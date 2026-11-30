@@ -1,6 +1,6 @@
-import { frameDue } from './FrameLimiter'
 import { useEffect, useMemo, useRef } from 'react'
 import { useClusters } from '../net/hooks'
+import { frameDue } from './FrameLimiter'
 import { SLOT_GATE_B, SLOT_GATE_W, runtime } from './runtime'
 import { topByRate } from './spike'
 
@@ -69,7 +69,14 @@ export function Labels() {
     const placed: Rect[] = []
     // Label sizes only change when their text does, so measure each element once and cache it.
     // Reading offsetWidth after writing styles forced a layout per label per frame.
-    const sizes = new WeakMap<HTMLElement, { w: number; h: number; text: string }>()
+    // The cache is dropped when the web font arrives and on resize, since both change label sizes.
+    let sizes = new WeakMap<HTMLElement, { w: number; h: number; text: string }>()
+    const resetSizes = () => {
+      sizes = new WeakMap()
+    }
+    document.fonts?.ready.then(resetSizes)
+    window.addEventListener('resize', resetSizes)
+    const shownOpacity = new WeakMap<HTMLElement, string>()
     let last = 0
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop)
@@ -95,12 +102,18 @@ export function Labels() {
         // Cluster labels follow their slot's fade so a dying topic is not named at full strength.
         const fade = e.slot < SLOT_GATE_B ? runtime.slotAlpha[e.slot] : 1
         const opacity = visible ? fade.toFixed(2) : '0'
-        if (el.style.opacity !== opacity) el.style.opacity = opacity
+        if (shownOpacity.get(el) !== opacity) {
+          el.style.opacity = opacity
+          shownOpacity.set(el, opacity)
+        }
         if (visible) el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, 14px)`
       }
     }
     raf = requestAnimationFrame(loop)
-    return () => cancelAnimationFrame(raf)
+    return () => {
+      cancelAnimationFrame(raf)
+      window.removeEventListener('resize', resetSizes)
+    }
   }, [])
 
   return (
