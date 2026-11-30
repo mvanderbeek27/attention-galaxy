@@ -35,10 +35,53 @@ http https www com org net html htm amp bsky app social jpg png gif mp4 via rt s
 com.br edit edits page the wikipedia wiki undid revision revert reverted summary section talk
 nbsp quot""".split()
 
+# Common meaningless CJK/Thai bigrams (particles, auxiliaries, pronouns, "is/not/have").
+_CJK_STOP = """して です ます った ない これ それ ている する から まし 的な 我们 这个 一个 不是 没有 什么
+ました ません いる ある なっ った れる られ こと もの ので けど から たい という ため よう さん ない
+ので のに でし でした ませ しい しま して いた いて って んだ のは には では への とい への たら
+だけ まで より など その この あの どの 我的 你的 他的 的是 是我 了一 在这 就是 可以 因为 所以 但是 如果 还是
+已经 自己 一下 一些 这些 那个 这样 那样 我们 你们 他们 她们 的人 有点 觉得 知道 时候 现在 真的 的话
+ครับ ค่ะ คะ นะคะ นะครับ ที่จะ ของเรา ที่เป็น""".split()
+
 STOPWORDS = frozenset(_EN + _ES + _DE + _FR + _PT + _IT + _JUNK)
+CJK_STOPWORDS = frozenset(_CJK_STOP)
+
+# Scripts written without spaces: Han + Hiragana + Katakana form one run class (Japanese mixes them);
+# Thai is its own run. Thai combining vowels and tone marks are dropped before bigramming.
+_CJK_RUN_RE = re.compile(
+    "[\u3040-\u309f\u30a0-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f"
+    "\U00020000-\U0002fa1f]+"
+)
+_THAI_RUN_RE = re.compile("[\u0e01-\u0e4e]+")
+_THAI_MARKS = dict.fromkeys([0x0E31, *range(0x0E34, 0x0E3B), *range(0x0E47, 0x0E4F)])
+_CJK_ANY_RE = re.compile(_CJK_RUN_RE.pattern + "|" + _THAI_RUN_RE.pattern)
+
+
+def count_cjk_chars(text: str) -> int:
+    """Number of Han/kana/Thai characters in text (used to judge whether a post has enough content)."""
+    return sum(len(m) for m in _CJK_ANY_RE.findall(text))
+
+
+def _bigrams(run: str, out: list[str]) -> None:
+    for i in range(len(run) - 1):
+        bg = run[i : i + 2]
+        if bg not in CJK_STOPWORDS:
+            out.append(bg)
 
 
 def tokenize(text: str) -> list[str]:
-    """Lowercase word tokens (>= 3 letters, <= 20), URLs/mentions removed, stopwords dropped."""
+    """Lowercase word tokens (>= 3 letters, <= 20), URLs/mentions removed, stopwords dropped.
+
+    Han/kana/Thai runs (no spaces between words) become character bigrams instead; Hangul is spaced, so stays words.
+    """
     text = _MENTION_RE.sub(" ", _URL_RE.sub(" ", text)).lower()
-    return [t for t in _TOKEN_RE.findall(text) if len(t) <= MAX_TOKEN_LEN and t not in STOPWORDS]
+    out: list[str] = []
+    if text.isascii():
+        return [t for t in _TOKEN_RE.findall(text) if len(t) <= MAX_TOKEN_LEN and t not in STOPWORDS]
+    for run in _CJK_RUN_RE.findall(text):
+        _bigrams(run, out)
+    for run in _THAI_RUN_RE.findall(text):
+        _bigrams(run.translate(_THAI_MARKS), out)
+    rest = _THAI_RUN_RE.sub(" ", _CJK_RUN_RE.sub(" ", text))
+    words = [t for t in _TOKEN_RE.findall(rest) if len(t) <= MAX_TOKEN_LEN and t not in STOPWORDS]
+    return words + out
