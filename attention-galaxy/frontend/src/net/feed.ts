@@ -1,0 +1,64 @@
+import type {
+  ClustersMessage,
+  ConnState,
+  ItemDetail,
+  ItemsMessage,
+  ServerMessage,
+  StatusMessage,
+} from './types'
+
+type Listener<T> = (value: T) => void
+
+/** Tiny typed pub/sub. */
+export class Emitter<T> {
+  private listeners = new Set<Listener<T>>()
+  on(fn: Listener<T>): () => void {
+    this.listeners.add(fn)
+    return () => this.listeners.delete(fn)
+  }
+  emit(value: T): void {
+    for (const fn of this.listeners) fn(value)
+  }
+}
+
+/** What the UI needs from a data source: the real WebSocket client or the mock. */
+export abstract class Feed {
+  readonly items = new Emitter<ItemsMessage>()
+  readonly clusters = new Emitter<ClustersMessage>()
+  readonly status = new Emitter<StatusMessage>()
+  readonly conn = new Emitter<ConnState>()
+
+  /** Latest values, so late subscribers (React effects) can read them at once. */
+  lastClusters: ClustersMessage | null = null
+  lastStatus: StatusMessage | null = null
+  connState: ConnState = 'connecting'
+
+  abstract fetchItems(ids: string[]): Promise<ItemDetail[]>
+  abstract close(): void
+
+  protected dispatch(msg: ServerMessage): void {
+    if (msg.type === 'items') this.items.emit(msg)
+    else if (msg.type === 'clusters') {
+      this.lastClusters = msg
+      this.clusters.emit(msg)
+    } else if (msg.type === 'status') {
+      this.lastStatus = msg
+      this.status.emit(msg)
+    }
+  }
+
+  protected setConn(state: ConnState): void {
+    if (state === this.connState) return
+    this.connState = state
+    this.conn.emit(state)
+  }
+}
+
+/** GET /api/items?ids=... against the real backend. */
+export async function fetchItemsFromApi(ids: string[]): Promise<ItemDetail[]> {
+  if (ids.length === 0) return []
+  const res = await fetch(`/api/items?ids=${ids.map(encodeURIComponent).join(',')}`)
+  if (!res.ok) throw new Error(`items request failed: ${res.status}`)
+  const body = (await res.json()) as { items?: ItemDetail[] }
+  return Array.isArray(body.items) ? body.items : []
+}
