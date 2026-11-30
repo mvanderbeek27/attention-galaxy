@@ -9,13 +9,13 @@ import random
 import statistics
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 import numpy as np
 from fastapi import FastAPI, Query, WebSocket
 
-from .cluster import SRC_CODE, Clusterer
+from .cluster import SRC_CODE, Clusterer, TopicParams, run_discovery_job
 from .connectors.base import Connector
 from .embed import EmbedPipeline
 from .rawlog import RawLogWriter
@@ -26,11 +26,7 @@ log = logging.getLogger("galaxy.api")
 
 @dataclass
 class Config:
-    k: int = 48
-    warm_items: int = 2000
-    warm_seconds: float = 60.0
-    warm_min: int = 200
-    layout_interval: float = 10.0
+    topics: TopicParams = field(default_factory=TopicParams)
     items_interval: float = 0.2
     snapshot_interval: float = 2.0
     max_items_per_s: float = 150.0
@@ -76,8 +72,7 @@ class Hub:
         self.connectors = connectors
         self.mode = mode
         self.rawlog = rawlog
-        self.clusterer = Clusterer(cfg.k, cfg.warm_items, cfg.warm_seconds, cfg.warm_min,
-                                   cfg.layout_interval)
+        self.clusterer = Clusterer(cfg.topics)
         self.pipeline = EmbedPipeline(embedder, self._on_batch)
         self.buffer: dict[str, Item] = {}
         self._buffer_order: deque[str] = deque()
@@ -141,15 +136,18 @@ class Hub:
               "lag_ms": int(self.lag_ms), "embed_queue": self.pipeline.size(),
               "embed_share": self.pipeline.share(),
               "warming": self.clusterer.warming,
-              "warm_progress": round(self.clusterer.warm_progress(now), 3)}
+              "warm_progress": round(self.clusterer.warm_progress(now), 3),
+              "topics": len(self.clusterer.topics()),
+              "unassigned_share": self.clusterer.unassigned_share(now)}
         for c in self.connectors:  # replay only: the recorded time of the current item
             if getattr(c, "original_t", None) is not None:
                 st["replay_t"] = c.original_t
         return st
 
-    def build_clusters(self) -> dict:
+    def build_clusters(self, events: Optional[list] = None) -> dict:
         now = time.time()
-        return {"type": "clusters", "t": round(now, 3), "clusters": self.clusterer.snapshot(now)}
+        return {"type": "clusters", "t": round(now, 3), "clusters": self.clusterer.snapshot(now),
+                "events": events or []}
 
     def initial_messages(self) -> list[str]:
         msgs = []
@@ -157,7 +155,7 @@ class Hub:
             if self.latest_clusters is None:
                 self.latest_clusters = json.dumps(self.build_clusters(), ensure_ascii=False,
                                                   separators=(",", ":"))
-            msgs.append(self.latest_clusters)
+            msgs.append(self.latest_clusters)  # events are only for live animation: none here
         msgs.append(json.dumps(self.build_status(), separators=(",", ":")))
         return msgs
 
@@ -199,10 +197,33 @@ class Hub:
             await asyncio.sleep(self.cfg.snapshot_interval)
             try:
                 if not self.clusterer.warming:
-                    self.latest_clusters = self._broadcast(self.build_clusters())
+                    self.clusterer.maintain()
+                    msg = self.build_clusters(self.clusterer.drain_events())
+                    self._broadcast(msg)
+                    msg["events"] = []
+                    self.latest_clusters = json.dumps(msg, ensure_ascii=False, separators=(",", ":"))
                 self._broadcast(self.build_status())
             except Exception:
                 log.exception("snapshot failed")
+
+    async def discovery_loop(self) -> None:
+        """Find new topics in the unassigned buffer; the clustering runs in a worker thread."""
+        while True:
+            await asyncio.sleep(1.0)
+            try:
+                if not self.clusterer.discovery_due():
+                    continue
+                job = self.clusterer.prepare_discovery()
+                if job is None:
+                    continue
+                t0 = time.time()
+                cands = await asyncio.to_thread(run_discovery_job, job)
+                born = self.clusterer.apply_discovery(job, cands)
+                log.info("discovery: %d items, %d candidates, %d new topics, %d live, %.1fs",
+                         len(job.entries), len(cands), born, len(self.clusterer.topics()),
+                         time.time() - t0)
+            except Exception:
+                log.exception("discovery failed")
 
     async def consume(self, conn: Connector) -> None:
         try:
@@ -223,7 +244,8 @@ def create_app(connectors: list[Connector], embedder, mode: str = "live",
     async def lifespan(app: FastAPI):
         tasks = [asyncio.create_task(hub.pipeline.run()),
                  asyncio.create_task(hub.items_loop()),
-                 asyncio.create_task(hub.snapshot_loop())]
+                 asyncio.create_task(hub.snapshot_loop()),
+                 asyncio.create_task(hub.discovery_loop())]
         if rawlog is not None:
             tasks.append(asyncio.create_task(rawlog.run()))
         tasks += [asyncio.create_task(hub.consume(c)) for c in connectors]

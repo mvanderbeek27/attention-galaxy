@@ -1,0 +1,138 @@
+import numpy as np
+
+from galaxy.cluster import Clusterer, TopicParams, _Topic
+from galaxy.schema import Item
+
+DIM = 32
+
+
+def mk(i, text="word common thing", src="bluesky"):
+    return Item(f"x:{i}", src, "post", 0.0, 0.0, text, "en", None, {})
+
+
+def unit(v):
+    return v / np.linalg.norm(v, axis=-1, keepdims=True)
+
+
+def make_data(rng, centers, n, noise=0.15):
+    lab = rng.integers(0, len(centers), n)
+    return unit(centers[lab] + noise * rng.normal(size=(n, DIM))).astype(np.float32), lab
+
+
+def noise(rng, n):
+    return unit(rng.normal(size=(n, DIM))).astype(np.float32)
+
+
+def warmed(rng, centers, params=None):
+    """Warm up on 300 topic items plus 100 random ones (real buffers always have background)."""
+    cl = Clusterer(params or TopicParams(warm_items=400, warm_min=100, warm_seconds=60))
+    X, lab = make_data(rng, centers, 300)
+    items = [mk(i, text=f"topicword{lab[i]} filler{i}") for i in range(300)]
+    items += [mk(500 + i, text=f"random{i} chatter") for i in range(100)]
+    assert cl.add(items, np.vstack([X, noise(rng, 100)]), now=1000.0) is None
+    assert cl.warming and cl.discovery_due(now=1000.0)
+    born = cl.discover(now=1000.0)
+    return cl, born
+
+
+def test_warmup_discovers_topics_and_assigns():
+    rng = np.random.default_rng(0)
+    centers = unit(rng.normal(size=(6, DIM)))
+    cl, born = warmed(rng, centers)
+    assert born == 6 and not cl.warming and cl.warm_progress() == 1.0
+    ev = cl.drain_events()
+    assert [e["type"] for e in ev] == ["born"] * 6 and cl.drain_events() == []
+
+    # new items from known topics join the right topic; random vectors stay unassigned
+    X, lab = make_data(rng, centers, 120)
+    out = cl.add([mk(1000 + i) for i in range(120)], X, now=1001.0)
+    slot_of = {}
+    for c, l in zip(out, lab):
+        if c >= 0:
+            slot_of.setdefault(l, set()).add(c)
+    assert sum(c >= 0 for c in out) >= 90  # ~10% of true members fall below the p10 threshold
+    assert all(len(s) == 1 for s in slot_of.values())  # one topic per true center
+    assert cl.add([mk(2000 + i) for i in range(20)], noise(rng, 20), now=1002.0) == [-1] * 20
+    assert cl.unassigned_share(now=1002.0) > 0.1
+
+    snap = cl.snapshot(now=1003.0)
+    assert len(snap) == 6
+    assert set(snap[0]) == {"c", "id", "born", "state", "pos", "size", "rate", "label", "samples", "mix"}
+    assert all(s["state"] == "new" for s in snap)
+    assert all(0 <= s["c"] < 64 for s in snap) and len({s["id"] for s in snap}) == 6
+    pos = np.array([s["pos"] for s in snap])
+    assert pos.shape == (6, 3) and np.linalg.norm(pos, axis=1).max() <= 100.5
+    assert any(lbl.startswith("topicword") for s in snap for lbl in s["label"])
+
+
+def test_new_topic_from_buffer_and_absorb():
+    rng = np.random.default_rng(1)
+    centers = unit(rng.normal(size=(4, DIM)))
+    cl, born = warmed(rng, centers[:3])
+    assert born == 3
+    cl.drain_events()
+    # a new subject appears: items go to the buffer, then the next discovery makes a topic
+    X, _ = make_data(rng, centers[3:], 40)
+    assert cl.add([mk(3000 + i) for i in range(40)], X, now=1010.0) == [-1] * 40
+    assert not cl.discovery_due(now=1020.0) and cl.discovery_due(now=1031.0)
+    assert cl.discover(now=1031.0) == 1
+    assert [e["type"] for e in cl.drain_events()] == ["born"]
+    assert len(cl.topics()) == 4
+    left = [e for e in cl.buffer if not e.taken]
+    assert sum(e.item.id >= "x:3000" and e.item.id < "x:3040" for e in left) < 10
+
+
+def test_merge_retire_and_slot_cooldown():
+    rng = np.random.default_rng(2)
+    centers = unit(rng.normal(size=(3, DIM)))
+    cl, _ = warmed(rng, centers)
+    cl.drain_events()
+    big = max(cl.topics(), key=lambda t: t.size)
+    assert len(cl.topics()) == 3
+    # a near-duplicate topic of `big` (white-box: discovery would normally absorb it)
+    twin = _Topic(999, 10, 1000.0, unit(big.centroid + 0.02 * rng.normal(size=DIM)).astype(np.float32),
+                  big.threshold)
+    for i, v in enumerate(unit(big.centroid + 0.15 * rng.normal(size=(20, DIM))).astype(np.float32)):
+        twin.add(mk(5000 + i), v, 1000.0, 0.01)
+    cl.slots[10] = twin
+    cl.maintain(now=1005.0)
+    ev = cl.drain_events()
+    assert ev == [{"type": "merged", "c": 10, "id": 999, "into": big.slot}]
+    assert cl.slots[10] is None and len(cl.topics()) == 3
+    assert cl._free_slot(now=1010.0) != 10  # cooling down
+    # hours later everything has decayed and gone quiet: all topics retire
+    cl.maintain(now=1000.0 + 6 * 3600)
+    assert {e["type"] for e in cl.drain_events()} == {"retired"}
+    assert cl.topics() == []
+
+
+def test_layout_stable_under_small_drift():
+    rng = np.random.default_rng(3)
+    centers = unit(rng.normal(size=(8, DIM)))
+    cl, born = warmed(rng, centers)
+    assert born == 8
+    before = {s["id"]: np.array(s["pos"]) for s in cl.snapshot(now=1001.0)}
+    for t in cl.topics():
+        t.centroid = unit(t.centroid + 1e-3 * rng.normal(size=DIM)).astype(np.float32)
+    cl.update_layout(now=2000.0, force=True)
+    after = {s["id"]: np.array(s["pos"]) for s in cl.snapshot(now=2000.0)}
+    assert max(np.abs(after[k] - before[k]).max() for k in before) < 5.0
+
+
+def test_tiny_topic_counts_have_positions():
+    rng = np.random.default_rng(4)
+    centers = unit(rng.normal(size=(2, DIM)))
+    cl, born = warmed(rng, centers)
+    assert born == 2
+    pos = np.array([s["pos"] for s in cl.snapshot(now=1001.0)])
+    assert pos.shape == (2, 3) and np.isfinite(pos).all() and np.abs(pos[0] - pos[1]).sum() > 1.0
+
+
+def test_noise_buffer_makes_no_topics():
+    rng = np.random.default_rng(5)
+    centers = unit(rng.normal(size=(5, DIM)))
+    cl, born = warmed(rng, centers)
+    assert born == 5
+    out = cl.add([mk(7000 + i) for i in range(400)], noise(rng, 400), now=1010.0)
+    assert out == [-1] * 400
+    assert cl.discover(now=1041.0) == 0 and len(cl.topics()) == 5

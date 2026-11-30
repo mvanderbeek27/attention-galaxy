@@ -6,10 +6,11 @@ import numpy as np
 from fastapi.testclient import TestClient
 
 from galaxy.api import Config, create_app
+from galaxy.cluster import TopicParams
 from galaxy.connectors.base import Connector
 from galaxy.schema import Item
 
-K = 8
+K_MAX = 64
 DIM = 16
 
 
@@ -44,8 +45,9 @@ class FakeSource(Connector):
 
 
 def test_websocket_flow():
-    cfg = Config(k=K, warm_items=120, warm_min=50, warm_seconds=30, items_interval=0.1,
-                 snapshot_interval=0.3, layout_interval=1.0)
+    cfg = Config(topics=TopicParams(warm_items=120, warm_min=50, warm_seconds=30, discover_interval=2.0,
+                                    layout_interval=1.0),
+                 items_interval=0.1, snapshot_interval=0.3)
     app = create_app([FakeSource()], FakeEmbedder(), mode="live", rawlog=None, cfg=cfg)
     seen = {}
     with TestClient(app) as client:
@@ -54,7 +56,7 @@ def test_websocket_flow():
             first = ws.receive_json()
             assert first["type"] == "status"  # status is sent immediately on connect
             assert set(first) >= {"t", "mode", "sources", "lag_ms", "embed_queue", "warming", "warm_progress"}
-            for _ in range(300):
+            for _ in range(600):
                 m = ws.receive_json()
                 seen.setdefault(m["type"], m)
                 if m["type"] == "items" and "clusters" in seen and not seen["status"]["warming"]:
@@ -65,13 +67,14 @@ def test_websocket_flow():
         assert status["mode"] == "live" and status["warming"] is False and status["warm_progress"] == 1.0
         assert set(status["sources"]) == {"bluesky", "wikipedia"}
         assert set(status["sources"]["bluesky"]) == {"connected", "rate", "last_ts"}
-        assert len(clusters["clusters"]) == K
+        assert 1 <= len(clusters["clusters"]) <= K_MAX and "events" in clusters
+        assert status["topics"] == len(clusters["clusters"]) and 0.0 <= status["unassigned_share"] <= 1.0
         c0 = clusters["clusters"][0]
-        assert set(c0) == {"c", "pos", "size", "rate", "label", "samples", "mix"}
+        assert set(c0) == {"c", "id", "born", "state", "pos", "size", "rate", "label", "samples", "mix"}
         assert len(c0["pos"]) == 3 and set(c0["mix"]) == {"b", "w"}
         it = items["items"][0]
         assert set(it) == {"id", "src", "c", "ts", "lang"}
-        assert it["src"] in ("b", "w") and 0 <= it["c"] < K
+        assert it["src"] in ("b", "w") and -1 <= it["c"] < K_MAX
         assert all(not i["id"].endswith("del") for i in items["items"])
 
         # REST item lookup from the recent buffer
@@ -81,13 +84,14 @@ def test_websocket_flow():
 
         # a new client gets clusters + status immediately
         with client.websocket_connect("/ws") as ws2:
-            types = {ws2.receive_json()["type"], ws2.receive_json()["type"]}
-            assert types == {"clusters", "status"}
+            msgs = [ws2.receive_json(), ws2.receive_json()]
+            assert {m["type"] for m in msgs} == {"clusters", "status"}
+            assert all(m.get("events", []) == [] for m in msgs)
 
 
 def test_warming_status_only():
-    cfg = Config(k=K, warm_items=10**6, warm_min=10**6, warm_seconds=10**6, items_interval=0.1,
-                 snapshot_interval=0.2)
+    cfg = Config(topics=TopicParams(warm_items=10**6, warm_min=10**6, warm_seconds=10**6),
+                 items_interval=0.1, snapshot_interval=0.2)
     app = create_app([FakeSource()], FakeEmbedder(), cfg=cfg)
     with TestClient(app) as client, client.websocket_connect("/ws") as ws:
         for _ in range(6):
