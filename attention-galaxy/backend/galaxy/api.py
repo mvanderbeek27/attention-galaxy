@@ -18,6 +18,7 @@ from fastapi import FastAPI, Query, WebSocket
 from .cluster import SRC_CODE, Clusterer, TopicParams, run_discovery_job
 from .connectors.base import Connector
 from .embed import EmbedPipeline
+from .filters import ItemFilter
 from .rawlog import RawLogWriter
 from .schema import Item
 
@@ -73,6 +74,7 @@ class Hub:
         self.mode = mode
         self.rawlog = rawlog
         self.clusterer = Clusterer(cfg.topics)
+        self.filter = ItemFilter()
         self.pipeline = EmbedPipeline(embedder, self._on_batch)
         self.buffer: dict[str, Item] = {}
         self._buffer_order: deque[str] = deque()
@@ -93,7 +95,12 @@ class Hub:
             self.buffer.pop(item.id, None)
             return
         self.n_ingested += 1
-        self.rates.setdefault(item.source, deque()).append(time.time())
+        now = time.time()
+        self.rates.setdefault(item.source, deque()).append(now)
+        # Spam, near-duplicates, bot floods and too-short posts never reach the embedder; the raw
+        # log above still has them, so a replay re-filters with whatever rules are current.
+        if self.filter.check(item, now) is not None:
+            return
         self.buffer[item.id] = item
         self._buffer_order.append(item.id)
         while len(self._buffer_order) > self.cfg.buffer_size:
@@ -138,7 +145,8 @@ class Hub:
               "warming": self.clusterer.warming,
               "warm_progress": round(self.clusterer.warm_progress(now), 3),
               "topics": len(self.clusterer.topics()),
-              "unassigned_share": self.clusterer.unassigned_share(now)}
+              "unassigned_share": self.clusterer.unassigned_share(now),
+              "removed_share": self.filter.removed_share(now)}
         for c in self.connectors:  # replay only: the recorded time of the current item
             if getattr(c, "original_t", None) is not None:
                 st["replay_t"] = c.original_t

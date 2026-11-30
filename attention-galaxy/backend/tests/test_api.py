@@ -69,6 +69,7 @@ def test_websocket_flow():
         assert set(status["sources"]["bluesky"]) == {"connected", "rate", "last_ts"}
         assert 1 <= len(clusters["clusters"]) <= K_MAX and "events" in clusters
         assert status["topics"] == len(clusters["clusters"]) and 0.0 <= status["unassigned_share"] <= 1.0
+        assert set(status["removed_share"]) == {"duplicate", "spam", "bot", "short"}
         c0 = clusters["clusters"][0]
         assert set(c0) == {"c", "id", "born", "state", "pos", "size", "rate", "label", "samples", "mix"}
         assert len(c0["pos"]) == 3 and set(c0["mix"]) == {"b", "w"}
