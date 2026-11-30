@@ -14,6 +14,7 @@ from typing import Callable, Optional
 
 import numpy as np
 from fastapi import FastAPI, Query, WebSocket
+from fastapi.responses import JSONResponse
 
 from .cluster import SRC_CODE, Clusterer, TopicParams, run_discovery_job
 from .connectors.base import Connector
@@ -300,7 +301,8 @@ def create_app(connectors: list[Connector], embedder, mode: str = "live",
     async def translate_items(ids: str = Query("")):
         """English translations of the given items (only what a person is reading: the detail panel's
         samples). On demand only: translating every incoming post would cost more than a core."""
-        found = [it for it in (hub.buffer.get(i.strip()) for i in ids.split(",")[:10]) if it is not None]
+        wanted = list(dict.fromkeys(i.strip() for i in ids.split(",") if i.strip()))[:3]  # the panel shows 3
+        found = [it for it in (hub.buffer.get(i) for i in wanted) if it is not None]
         todo = [it for it in found if wants_translation(it.text, it.lang)]
         if not todo:
             return {"translations": {}}
@@ -308,8 +310,9 @@ def create_app(connectors: list[Connector], embedder, mode: str = "live",
             out = await asyncio.to_thread(get_translator().translate, [it.text for it in todo],
                                           [it.lang for it in todo])
         except Exception:
+            # Not an empty 200: the panel caches an empty answer as "no translation" for good.
             log.exception("translation failed")
-            return {"translations": {}}
+            return JSONResponse({"error": "translation failed"}, status_code=503)
         return {"translations": {it.id: {"text": tr, "from": it.lang}
                                  for it, tr in zip(todo, out) if tr}}
 

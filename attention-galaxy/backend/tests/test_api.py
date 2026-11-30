@@ -132,3 +132,9 @@ def test_translate_endpoint_only_non_english(monkeypatch):
         got = client.get("/api/translate", params={"ids": "t:en,t:es"}).json()["translations"]
         assert got == {"t:es": {"text": "EN:buenos días a todos", "from": "es"}}
         assert fake.calls == [["es"]]
+
+        def boom(texts, langs):
+            raise RuntimeError("model failed to load")
+        fake.translate = boom
+        buf["t:de"] = Item("t:de", "bluesky", "post", 1.0, 1.0, "guten Morgen", "de", None, {})
+        assert client.get("/api/translate", params={"ids": "t:de,t:de"}).status_code == 503
