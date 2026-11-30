@@ -4,6 +4,8 @@ websockets
 zstandard
 httpx
 fastembed==0.9.1
+model2vec==0.11.0
+model2vec-rs==0.5.1  # imported directly by embed.py (huggingface_hub and safetensors come with model2vec)
 scikit-learn
 numpy
 pytest
