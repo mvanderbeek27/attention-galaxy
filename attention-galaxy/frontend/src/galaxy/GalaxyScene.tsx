@@ -1,34 +1,12 @@
 import { useEffect } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { useClusters, useFeed } from '../net/hooks'
-import { CLUSTER_COUNT } from '../net/types'
-import type { ClustersMessage } from '../net/types'
 import { ClusterGlows } from './ClusterGlows'
 import { Marker } from './Marker'
 import { ParticleField } from './ParticleField'
 import { SceneRig } from './SceneRig'
 import { Stars } from './Stars'
-import { GATE_BLUESKY, GATE_WIKIPEDIA, runtime } from './runtime'
-import { pickSpiking } from './spike'
-
-/** Copy a snapshot into the non-React runtime state the shaders and labels read. */
-function applySnapshot(msg: ClustersMessage): void {
-  runtime.clusters = msg.clusters
-  for (const c of msg.clusters) {
-    if (c.c < 0 || c.c >= CLUSTER_COUNT) continue
-    const i = c.c * 3
-    runtime.targetPos[i] = c.pos[0]
-    runtime.targetPos[i + 1] = c.pos[1]
-    runtime.targetPos[i + 2] = c.pos[2]
-    if (!runtime.hasSnapshot) {
-      runtime.curPos[i] = c.pos[0]
-      runtime.curPos[i + 1] = c.pos[1]
-      runtime.curPos[i + 2] = c.pos[2]
-    }
-  }
-  runtime.hasSnapshot = true
-  runtime.spiking = pickSpiking(msg.clusters, runtime.spiking)
-}
+import { GATE_BLUESKY, GATE_WIKIPEDIA, applyClusters, runtime } from './runtime'
 
 function useReducedMotion(): void {
   useEffect(() => {
@@ -55,8 +33,8 @@ export function GalaxyScene({
 
   // Apply snapshots straight from the feed so the scene never waits for a React render.
   useEffect(() => {
-    if (feed.lastClusters) applySnapshot(feed.lastClusters)
-    return feed.clusters.on(applySnapshot)
+    if (feed.lastClusters) applyClusters(feed.lastClusters)
+    return feed.clusters.on(applyClusters)
   }, [feed])
 
   return (

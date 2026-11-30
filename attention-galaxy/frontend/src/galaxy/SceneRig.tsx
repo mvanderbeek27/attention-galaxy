@@ -3,7 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import { PerspectiveCamera, Vector3 } from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { CLUSTER_COUNT } from '../net/types'
+import { K_MAX } from '../net/types'
 import {
   GATE_BLUESKY,
   GATE_WIKIPEDIA,
@@ -12,6 +12,7 @@ import {
   glowRadius,
   nowSec,
   runtime,
+  stepSlots,
 } from './runtime'
 import { sharedUniforms } from './uniforms'
 
@@ -59,15 +60,20 @@ export function SceneRig({
     const k = 1 - Math.exp(-EASE_RATE * Math.min(dt, 0.1))
     const cur = runtime.curPos
     const tgt = runtime.targetPos
-    for (let i = 0; i < CLUSTER_COUNT * 3; i++) cur[i] += (tgt[i] - cur[i]) * k
+    stepSlots(nowSec(), Math.min(dt, 0.1))
+    for (let i = 0; i < K_MAX * 3; i++) cur[i] += (tgt[i] - cur[i]) * k
     const uPos = sharedUniforms.uClusterPos.value
-    for (let i = 0; i < CLUSTER_COUNT; i++) uPos[i].set(cur[i * 3], cur[i * 3 + 1], cur[i * 3 + 2])
+    const uSlot = sharedUniforms.uSlot.value
+    for (let i = 0; i < K_MAX; i++) {
+      uPos[i].set(cur[i * 3], cur[i * 3 + 1], cur[i * 3 + 2])
+      uSlot[i].set(runtime.slotAlpha[i], runtime.slotSince[i])
+    }
 
     runFly(nowSec(), cam)
 
     // Project clusters and gates to CSS pixels for labels and picking.
     cam.updateMatrixWorld()
-    for (let i = 0; i < CLUSTER_COUNT; i++) {
+    for (let i = 0; i < K_MAX; i++) {
       tmp.set(cur[i * 3], cur[i * 3 + 1], cur[i * 3 + 2])
       project(tmp, cam, i)
     }
@@ -76,7 +82,7 @@ export function SceneRig({
 
     // Glow diameter in px for hit-testing, matching the glow shader.
     for (const c of runtime.clusters) {
-      if (c.c < 0 || c.c >= CLUSTER_COUNT) continue
+      if (c.c < 0 || c.c >= K_MAX) continue
       const dist = Math.max(1, distanceTo(cam, c.c))
       const r = glowRadius(c.size)
       runtime.glowPx[c.c] = Math.min(240, (r * 2 * sharedUniforms.uScale.value) / dist / dpr)
@@ -121,7 +127,7 @@ export function SceneRig({
       let bestD = Infinity
       for (const c of runtime.clusters) {
         const i = c.c
-        if (i < 0 || i >= CLUSTER_COUNT || runtime.screen[i * 3 + 2] === 0) continue
+        if (i < 0 || i >= K_MAX || runtime.screen[i * 3 + 2] === 0 || runtime.slotAlpha[i] < 0.3) continue
         const d = Math.hypot(runtime.screen[i * 3] - x, runtime.screen[i * 3 + 1] - y)
         const reach = Math.max(runtime.glowPx[i] * 0.5, 16)
         if (d < reach && d < bestD) {

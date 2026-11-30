@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { GalaxyScene } from './galaxy/GalaxyScene'
 import { Labels } from './galaxy/Labels'
-import { FeedContext, getFeed } from './net/hooks'
+import { FeedContext, getFeed, useClusters } from './net/hooks'
 import { DetailPanel } from './panels/DetailPanel'
 import { Legend } from './panels/Legend'
 import { StatusChip } from './panels/StatusChip'
@@ -17,11 +17,28 @@ function hasWebGL(): boolean {
 
 const WEBGL = hasWebGL()
 
-export default function App() {
-  const feed = getFeed()
-  const [selected, setSelected] = useState(-1)
+/** The topic the user picked. The id matters: its slot may later be reused by another topic. */
+export interface Selection {
+  slot: number
+  id: number
+}
 
-  const close = useCallback(() => setSelected(-1), [])
+function Shell() {
+  const feed = getFeed()
+  const clusters = useClusters()
+  const [sel, setSel] = useState<Selection | null>(null)
+
+  const close = useCallback(() => setSel(null), [])
+  const select = useCallback(
+    (slot: number) => {
+      const c = slot >= 0 ? feed.lastClusters?.clusters.find((x) => x.c === slot) : undefined
+      setSel(c ? { slot: c.c, id: c.id } : null)
+    },
+    [feed],
+  )
+  // Highlight in the scene only while the slot still holds the selected topic.
+  const liveSlot =
+    sel && clusters?.clusters.some((c) => c.c === sel.slot && c.id === sel.id) ? sel.slot : -1
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -32,11 +49,11 @@ export default function App() {
   }, [close])
 
   return (
-    <FeedContext.Provider value={feed}>
+    <>
       <div className="stage">
         {WEBGL ? (
           <>
-            <GalaxyScene selected={selected} onSelect={setSelected} />
+            <GalaxyScene selected={liveSlot} onSelect={select} />
             <Labels />
           </>
         ) : (
@@ -48,7 +65,16 @@ export default function App() {
       </div>
       <StatusChip />
       <Legend />
-      {selected >= 0 && <DetailPanel clusterId={selected} onClose={close} />}
+      {sel && <DetailPanel sel={sel} onClose={close} onOpen={setSel} />}
+    </>
+  )
+}
+
+export default function App() {
+  const feed = getFeed()
+  return (
+    <FeedContext.Provider value={feed}>
+      <Shell />
     </FeedContext.Provider>
   )
 }

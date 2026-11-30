@@ -32,10 +32,14 @@ export function pickSpiking(clusters: WireCluster[], current: number): number {
   return best
 }
 
-/** The n clusters with the highest rate that have at least one label word. */
+/**
+ * The n most active topics worth a label: new or live (a fading topic is on its
+ * way out, so it is not named). A brand-new topic may have no keywords yet and
+ * still gets a label ("New topic") so its birth is visible.
+ */
 export function topByRate(clusters: WireCluster[], n: number): WireCluster[] {
   return clusters
-    .filter((c) => c.label.length > 0)
+    .filter((c) => c.state !== 'fading' && (c.label.length > 0 || c.state === 'new'))
     .sort((a, b) => b.rate - a.rate)
     .slice(0, n)
 }

@@ -7,6 +7,11 @@ import type {
   StatusMessage,
 } from './types'
 
+/** What happened to a topic that left the list, learned from `clusters` events. */
+export type Fate = { kind: 'merged'; intoId: number } | { kind: 'retired' }
+
+const MAX_FATES = 500
+
 type Listener<T> = (value: T) => void
 
 /** Tiny typed pub/sub. */
@@ -32,6 +37,8 @@ export abstract class Feed {
   lastClusters: ClustersMessage | null = null
   lastStatus: StatusMessage | null = null
   connState: ConnState = 'connecting'
+  /** Topic id -> how it ended, so the detail panel can say more than "gone". */
+  readonly fates = new Map<number, Fate>()
 
   abstract fetchItems(ids: string[]): Promise<ItemDetail[]>
   abstract close(): void
@@ -39,11 +46,30 @@ export abstract class Feed {
   protected dispatch(msg: ServerMessage): void {
     if (msg.type === 'items') this.items.emit(msg)
     else if (msg.type === 'clusters') {
+      this.recordFates(msg)
       this.lastClusters = msg
       this.clusters.emit(msg)
     } else if (msg.type === 'status') {
       this.lastStatus = msg
       this.status.emit(msg)
+    }
+  }
+
+  private recordFates(msg: ClustersMessage): void {
+    for (const ev of msg.events ?? []) {
+      if (ev.type === 'merged') {
+        // `into` is a slot; the id of the topic living there is what stays valid.
+        const target = msg.clusters.find((c) => c.c === ev.into)
+        if (target) this.fates.set(ev.id, { kind: 'merged', intoId: target.id })
+        else this.fates.set(ev.id, { kind: 'retired' })
+      } else if (ev.type === 'retired') {
+        this.fates.set(ev.id, { kind: 'retired' })
+      }
+    }
+    while (this.fates.size > MAX_FATES) {
+      const oldest = this.fates.keys().next().value
+      if (oldest === undefined) break
+      this.fates.delete(oldest)
     }
   }
 
