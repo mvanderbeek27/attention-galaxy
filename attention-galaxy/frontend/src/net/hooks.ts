@@ -1,0 +1,54 @@
+import { createContext, useContext, useEffect, useState } from 'react'
+import type { Feed } from './feed'
+import { MockFeed } from './mock'
+import { WsFeed } from './client'
+import type { ClustersMessage, ConnState, StatusMessage } from './types'
+
+let feed: Feed | null = null
+
+/** One feed per page (survives React StrictMode's double mount). `?mock=1` selects the mock. */
+export function getFeed(): Feed {
+  if (!feed) {
+    const mock = new URLSearchParams(location.search).get('mock')
+    feed = mock !== null && mock !== '0' ? new MockFeed() : new WsFeed()
+  }
+  return feed
+}
+
+export const FeedContext = createContext<Feed | null>(null)
+
+export function useFeed(): Feed {
+  const ctx = useContext(FeedContext)
+  if (!ctx) throw new Error('FeedContext missing')
+  return ctx
+}
+
+export function useConnState(): ConnState {
+  const feed = useFeed()
+  const [state, setState] = useState(feed.connState)
+  useEffect(() => {
+    setState(feed.connState)
+    return feed.conn.on(setState)
+  }, [feed])
+  return state
+}
+
+export function useStatus(): StatusMessage | null {
+  const feed = useFeed()
+  const [status, setStatus] = useState(feed.lastStatus)
+  useEffect(() => {
+    setStatus(feed.lastStatus)
+    return feed.status.on(setStatus)
+  }, [feed])
+  return status
+}
+
+export function useClusters(): ClustersMessage | null {
+  const feed = useFeed()
+  const [clusters, setClusters] = useState(feed.lastClusters)
+  useEffect(() => {
+    setClusters(feed.lastClusters)
+    return feed.clusters.on(setClusters)
+  }, [feed])
+  return clusters
+}
