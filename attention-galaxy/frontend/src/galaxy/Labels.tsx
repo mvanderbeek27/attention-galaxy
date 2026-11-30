@@ -4,6 +4,18 @@ import { SLOT_GATE_B, SLOT_GATE_W, runtime } from './runtime'
 import { topByRate } from './spike'
 
 const LABEL_COUNT = 7
+const LABEL_PAD = 4
+
+interface Rect {
+  x0: number
+  x1: number
+  y0: number
+  y1: number
+}
+
+function overlaps(a: Rect, b: Rect): boolean {
+  return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
+}
 
 interface Entry {
   key: string
@@ -28,6 +40,7 @@ export function Labels() {
     ]
     if (snapshot) {
       for (const c of topByRate(snapshot.clusters, LABEL_COUNT)) {
+        if (c.label.length === 0) continue
         list.push({
           key: `c-${c.c}`,
           slot: c.c,
@@ -44,13 +57,25 @@ export function Labels() {
 
   useEffect(() => {
     let raf = 0
+    // Rects of labels already placed this frame. Entries are in priority order
+    // (gates, then clusters by rate), so a label that would overlap a
+    // higher-priority one is hidden rather than drawn on top of it.
+    const placed: Rect[] = []
     const loop = () => {
+      placed.length = 0
       for (const e of entriesRef.current) {
         const el = els.current.get(e.key)
         if (!el) continue
         const x = runtime.screen[e.slot * 3]
         const y = runtime.screen[e.slot * 3 + 1]
-        const visible = runtime.screen[e.slot * 3 + 2] > 0
+        let visible = runtime.screen[e.slot * 3 + 2] > 0
+        if (visible) {
+          const w = el.offsetWidth
+          const h = el.offsetHeight
+          const rect = { x0: x - w / 2 - LABEL_PAD, x1: x + w / 2 + LABEL_PAD, y0: y + 14 - LABEL_PAD, y1: y + 14 + h + LABEL_PAD }
+          if (placed.some((r) => overlaps(r, rect))) visible = false
+          else placed.push(rect)
+        }
         el.style.opacity = visible ? '1' : '0'
         el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, 14px)`
       }

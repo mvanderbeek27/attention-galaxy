@@ -277,3 +277,20 @@ body,
     height: 55vh;
   }
 }
+
+.no-webgl {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  max-width: 28rem;
+  margin: 0;
+  padding: 0 16px;
+  color: #c9d2e3;
+  text-align: center;
+  line-height: 1.5;
+}
+
+.cluster-label {
+  transition: opacity 0.25s ease;
+}

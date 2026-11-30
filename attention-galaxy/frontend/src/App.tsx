@@ -6,6 +6,17 @@ import { DetailPanel } from './panels/DetailPanel'
 import { Legend } from './panels/Legend'
 import { StatusChip } from './panels/StatusChip'
 
+function hasWebGL(): boolean {
+  try {
+    const canvas = document.createElement('canvas')
+    return !!(canvas.getContext('webgl2') || canvas.getContext('webgl'))
+  } catch {
+    return false
+  }
+}
+
+const WEBGL = hasWebGL()
+
 export default function App() {
   const feed = getFeed()
   const [selected, setSelected] = useState(-1)
@@ -23,8 +34,17 @@ export default function App() {
   return (
     <FeedContext.Provider value={feed}>
       <div className="stage">
-        <GalaxyScene selected={selected} onSelect={setSelected} />
-        <Labels />
+        {WEBGL ? (
+          <>
+            <GalaxyScene selected={selected} onSelect={setSelected} />
+            <Labels />
+          </>
+        ) : (
+          <p className="no-webgl">
+            This browser has WebGL turned off, so the galaxy can't be drawn. The live status above still
+            works. Try a browser with hardware acceleration enabled.
+          </p>
+        )}
       </div>
       <StatusChip />
       <Legend />
