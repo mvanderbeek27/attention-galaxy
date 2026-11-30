@@ -97,7 +97,7 @@ def test_merge_retire_and_slot_cooldown():
     cl.slots[10] = twin
     cl.maintain(now=1005.0)
     ev = cl.drain_events()
-    assert ev == [{"type": "merged", "c": 10, "id": 999, "into": big.slot}]
+    assert ev == [{"type": "merged", "c": 10, "id": 999, "into": big.slot, "into_id": big.id}]
     assert cl.slots[10] is None and len(cl.topics()) == 3
     assert cl._free_slot(now=1010.0) != 10  # cooling down
     # hours later everything has decayed and gone quiet: all topics retire

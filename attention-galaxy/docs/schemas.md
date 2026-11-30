@@ -64,7 +64,7 @@ The frontend dev server proxies `/ws` and `/api` to port 8765, so the frontend c
                "label": ["earthquake", "japan", "tsunami"], "samples": ["bsky:at://...", "wiki:enwiki:..."],
                "mix": {"b": 0.8, "w": 0.2}}],
  "events": [{"type": "born", "c": 30, "id": 912},
-            {"type": "merged", "c": 7, "id": 455, "into": 12},
+            {"type": "merged", "c": 7, "id": 455, "into": 12, "into_id": 873},
             {"type": "retired", "c": 41, "id": 301}]}
 ```
 - The number of topics varies (0 to K_MAX = 64). Topics form when enough similar unassigned items gather, merge when two become near-identical, and retire when they go quiet. **Only live topics are listed**; a slot missing from the list has no topic.
@@ -78,7 +78,8 @@ The frontend dev server proxies `/ws` and `/api` to port 8765, so the frontend c
 - `label`: up to 3 keywords (top terms by c-TF-IDF over the topic's recent items, stopwords removed; CJK text contributes character bigrams). May be empty for a brand-new topic.
 - `samples`: up to 3 recent item ids, for the detail panel to fetch text.
 - `mix`: share of recent items by source.
-- `events`: what happened since the previous `clusters` message. `born`: a new topic appeared in slot `c`. `merged`: the topic in slot `c` was absorbed into slot `into` (its dots should move there; slot `c` is then empty). `retired`: the topic in slot `c` ended (its dots should fade). Events are a hint for animation; the `clusters` list is always the full truth. On connect, `events` is empty.
+- `events`: what happened since the previous `clusters` message. `born`: a new topic appeared in slot `c`. `merged`: the topic in slot `c` was absorbed into the topic in slot `into` (id `into_id`); its dots should move there, and slot `c` is then empty. `retired`: the topic in slot `c` ended (its dots should fade). Events are a hint for animation; the `clusters` list is always the full truth. On connect, `events` is empty.
+- Besides every 2 s, a `clusters` message is also sent the moment new topics form, so a new topic is always announced before any of its items arrive.
 
 ### `status`: pipeline health, every 2 s
 ```json

@@ -454,7 +454,8 @@ class Clusterer:
         big.recent.extend(small.recent)
         big.vecs.extend(small.vecs)
         big.last_t = max(big.last_t, small.last_t)
-        self._retire(small, now, {"type": "merged", "c": small.slot, "id": small.id, "into": big.slot})
+        self._retire(small, now, {"type": "merged", "c": small.slot, "id": small.id, "into": big.slot,
+                                  "into_id": big.id})
 
     # ---- layout -------------------------------------------------------------
     def update_layout(self, now: float, force: bool = False) -> None:

@@ -167,6 +167,12 @@ class Hub:
         msgs.append(json.dumps(self.build_status(), separators=(",", ":")))
         return msgs
 
+    def publish_clusters(self) -> None:
+        msg = self.build_clusters(self.clusterer.drain_events())
+        self._broadcast(msg)
+        msg["events"] = []  # new clients get the state without stale animation hints
+        self.latest_clusters = json.dumps(msg, ensure_ascii=False, separators=(",", ":"))
+
     # ---- periodic tasks -----------------------------------------------------
     async def items_loop(self) -> None:
         """Every ~200 ms send pending items, capped at max_items_per_s on average.
@@ -206,10 +212,7 @@ class Hub:
             try:
                 if not self.clusterer.warming:
                     self.clusterer.maintain()
-                    msg = self.build_clusters(self.clusterer.drain_events())
-                    self._broadcast(msg)
-                    msg["events"] = []
-                    self.latest_clusters = json.dumps(msg, ensure_ascii=False, separators=(",", ":"))
+                    self.publish_clusters()
                 self._broadcast(self.build_status())
             except Exception:
                 log.exception("snapshot failed")
@@ -227,6 +230,8 @@ class Hub:
                 t0 = time.time()
                 cands = await asyncio.to_thread(run_discovery_job, job)
                 born = self.clusterer.apply_discovery(job, cands)
+                if born:  # announce new topics now, before any of their items go out
+                    self.publish_clusters()
                 log.info("discovery: %d items, %d candidates, %d new topics, %d live, %.1fs",
                          len(job.entries), len(cands), born, len(self.clusterer.topics()),
                          time.time() - t0)
