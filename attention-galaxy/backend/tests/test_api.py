@@ -1,0 +1,96 @@
+import asyncio
+import hashlib
+import time
+
+import numpy as np
+from fastapi.testclient import TestClient
+
+from galaxy.api import Config, create_app
+from galaxy.connectors.base import Connector
+from galaxy.schema import Item
+
+K = 8
+DIM = 16
+
+
+class FakeEmbedder:
+    """Deterministic: texts with the same first word get nearby vectors."""
+
+    def embed(self, texts):
+        out = []
+        for t in texts:
+            seed = int(hashlib.md5(t.split()[0].encode()).hexdigest()[:8], 16)
+            base = np.random.default_rng(seed).normal(size=DIM)
+            v = base + 0.05 * np.random.default_rng(abs(hash(t)) % 2**32).normal(size=DIM)
+            out.append(v / np.linalg.norm(v))
+        return np.array(out, dtype=np.float32)
+
+
+class FakeSource(Connector):
+    names = ("bluesky", "wikipedia")
+
+    async def stream(self):
+        self.connected = True
+        i = 0
+        while True:
+            now = time.time()
+            src = "wikipedia" if i % 5 == 0 else "bluesky"
+            yield Item(f"{src[:4]}:{i}", src, "post" if src == "bluesky" else "edit", now - 0.5, now,
+                       f"topic{i % 6} words about thing {i}", "en", f"http://x/{i}", {})
+            if i == 10:  # a delete for an item that is still in the buffer
+                yield Item("bsky:del", "bluesky", "delete", now, now, "", None, None, {})
+            i += 1
+            await asyncio.sleep(0.004)
+
+
+def test_websocket_flow():
+    cfg = Config(k=K, warm_items=120, warm_min=50, warm_seconds=30, items_interval=0.1,
+                 snapshot_interval=0.3, layout_interval=1.0)
+    app = create_app([FakeSource()], FakeEmbedder(), mode="live", rawlog=None, cfg=cfg)
+    seen = {}
+    with TestClient(app) as client:
+        assert client.get("/api/health").json() == {"ok": True}
+        with client.websocket_connect("/ws") as ws:
+            first = ws.receive_json()
+            assert first["type"] == "status"  # status is sent immediately on connect
+            assert set(first) >= {"t", "mode", "sources", "lag_ms", "embed_queue", "warming", "warm_progress"}
+            for _ in range(300):
+                m = ws.receive_json()
+                seen.setdefault(m["type"], m)
+                if m["type"] == "items" and "clusters" in seen and not seen["status"]["warming"]:
+                    break
+                if m["type"] == "status":
+                    seen["status"] = m
+        status, clusters, items = seen["status"], seen["clusters"], seen["items"]
+        assert status["mode"] == "live" and status["warming"] is False and status["warm_progress"] == 1.0
+        assert set(status["sources"]) == {"bluesky", "wikipedia"}
+        assert set(status["sources"]["bluesky"]) == {"connected", "rate", "last_ts"}
+        assert len(clusters["clusters"]) == K
+        c0 = clusters["clusters"][0]
+        assert set(c0) == {"c", "pos", "size", "rate", "label", "samples", "mix"}
+        assert len(c0["pos"]) == 3 and set(c0["mix"]) == {"b", "w"}
+        it = items["items"][0]
+        assert set(it) == {"id", "src", "c", "ts", "lang"}
+        assert it["src"] in ("b", "w") and 0 <= it["c"] < K
+        assert all(not i["id"].endswith("del") for i in items["items"])
+
+        # REST item lookup from the recent buffer
+        got = client.get("/api/items", params={"ids": f"{it['id']},nope"}).json()["items"]
+        assert [g["id"] for g in got] == [it["id"]]
+        assert set(got[0]) == {"id", "source", "text", "lang", "url", "ts_event"}
+
+        # a new client gets clusters + status immediately
+        with client.websocket_connect("/ws") as ws2:
+            types = {ws2.receive_json()["type"], ws2.receive_json()["type"]}
+            assert types == {"clusters", "status"}
+
+
+def test_warming_status_only():
+    cfg = Config(k=K, warm_items=10**6, warm_min=10**6, warm_seconds=10**6, items_interval=0.1,
+                 snapshot_interval=0.2)
+    app = create_app([FakeSource()], FakeEmbedder(), cfg=cfg)
+    with TestClient(app) as client, client.websocket_connect("/ws") as ws:
+        for _ in range(6):
+            m = ws.receive_json()
+            assert m["type"] == "status" and m["warming"] is True
+            assert 0.0 <= m["warm_progress"] < 1.0

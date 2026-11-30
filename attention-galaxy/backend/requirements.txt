@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+websockets
+zstandard
+httpx
+fastembed==0.9.1
+scikit-learn
+numpy
+pytest
+pytest-asyncio
