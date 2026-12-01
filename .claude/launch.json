@@ -2,9 +2,24 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "galaxy-api",
+      "runtimeExecutable": "make",
+      "runtimeArgs": [
+        "-C",
+        "attention-galaxy",
+        "api"
+      ],
+      "port": 8765
+    },
+    {
       "name": "galaxy-web",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "attention-galaxy/frontend", "run", "dev"],
+      "runtimeArgs": [
+        "--prefix",
+        "attention-galaxy/frontend",
+        "run",
+        "dev"
+      ],
       "port": 5173
     }
   ]

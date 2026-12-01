@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { Color, LinearSRGBColorSpace } from 'three'
 import { useClusters, useFeed } from '../net/hooks'
+import { BACKDROP_ON, Backdrop } from './Backdrop'
 import { ClusterGlows } from './ClusterGlows'
 import { EFFECTS_ON, Effects } from './Effects'
 import { FrameLimiter } from './FrameLimiter'
@@ -54,6 +55,7 @@ export function GalaxyScene({
     >
       <FrameLimiter />
       {EFFECTS_ON && <Effects />}
+      {BACKDROP_ON && <Backdrop />}
       <Stars />
       <ParticleField />
       <ClusterGlows clusters={snapshot?.clusters ?? []} selected={selected} />

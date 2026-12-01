@@ -247,3 +247,26 @@ void main() {
   gl_FragColor = vec4(uColor, a);
 }
 `
+
+// Nebula backdrop: an equirectangular image looked up by view direction.
+export const BACKDROP_VERT = /* glsl */ `
+varying vec3 vDir;
+void main() {
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vDir = wp.xyz - cameraPosition;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`
+
+export const BACKDROP_FRAG = /* glsl */ `
+uniform sampler2D uMap;
+uniform float uGain;
+uniform vec3 uBase;
+varying vec3 vDir;
+const float PI = 3.141592653589793;
+void main() {
+  vec3 d = normalize(vDir);
+  vec2 uv = vec2(atan(d.z, d.x) / (2.0 * PI) + 0.5, asin(clamp(d.y, -1.0, 1.0)) / PI + 0.5);
+  gl_FragColor = vec4(uBase + texture2D(uMap, uv).rgb * uGain, 1.0);
+}
+`
