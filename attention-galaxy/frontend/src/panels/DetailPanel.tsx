@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useClusters, useFeed } from '../net/hooks'
 import type { Selection } from '../App'
+import { topicColor } from '../galaxy/topicStyle'
 import type { ItemDetail, Translation, WireCluster } from '../net/types'
 
 /** Only http(s) links are rendered as links; anything else is shown as no link. */
@@ -189,7 +190,10 @@ export function DetailPanel({
   return (
     <aside className="detail" aria-label="Selected topic">
       <div className="detail-head">
-        <h2>{title}</h2>
+        <h2>
+          <span className="topic-swatch" style={{ background: topicColor(cluster.c) }} aria-hidden="true" />
+          {title}
+        </h2>
         <button ref={closeRef} className="detail-close" onClick={onClose} aria-label="Close (Esc)">
           ×
         </button>

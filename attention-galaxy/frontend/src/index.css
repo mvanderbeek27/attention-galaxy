@@ -65,6 +65,17 @@ body,
   color: var(--text);
 }
 
+/* Topic colour swatch: ties a label to its galaxy and dots ([[law-of-similarity]]) */
+.topic-swatch {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: 1px;
+  box-shadow: 0 0 4px #000;
+}
+
 .gate-label {
   font-size: 12px;
   letter-spacing: 0.08em;

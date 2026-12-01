@@ -1,4 +1,6 @@
-/** Bottom-left key to the two particle shapes and the two marker rings. */
+import { TOPIC_COLORS } from '../galaxy/topicStyle'
+
+/** Bottom-left key: the two particle shapes, topic colours, and the spike marker. */
 export function Legend() {
   return (
     <div className="legend" aria-label="Legend">
@@ -13,6 +15,14 @@ export function Legend() {
           <path d="M0 -5.5 L5.5 0 L0 5.5 L-5.5 0 Z" fill="#f5b041" />
         </svg>
         Wikipedia edit
+      </div>
+      <div className="legend-row">
+        <svg width="14" height="14" viewBox="-7 -7 14 14" aria-hidden="true">
+          {TOPIC_COLORS.slice(0, 3).map((c, i) => (
+            <circle key={c} cx={(i - 1) * 4.5} cy={i === 1 ? -2.5 : 2} r="2.2" fill={c} />
+          ))}
+        </svg>
+        Dots take their topic’s colour
       </div>
       <div className="legend-row">
         <svg width="14" height="14" viewBox="-7 -7 14 14" aria-hidden="true">

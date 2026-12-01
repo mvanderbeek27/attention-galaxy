@@ -25,3 +25,33 @@ most pixels near `#05060a`: the topics are the hero.
 
 The app loads the image as `LinearSRGBColorSpace` (no decode) because the Canvas runs
 `linear flat` and every shader writes display values directly.
+
+## `sprites.blend` → `frontend/public/star-sprites.png`, `galaxy-sprites.png`
+
+Point sprites for the scene, each drawn by an OSL script (text blocks `star_sprite.osl` and
+`galaxy_sprite.osl`) on flat emission planes, seen through an orthographic camera. Cycles on the
+CPU takes a second or two. Two scenes:
+
+- **Stars** (128×64): two 64 px cells. On the left is the Bluesky post, a soft round star with
+  faint diffraction spikes. On the right is the Wikipedia edit, a diamond like the legend's, with a
+  diagonal glint.
+- **Galaxies** (512×512): 2×2 cells of 256 px, top-left first: spiral, elliptical, barred spiral,
+  edge-on with a dust lane. Each topic slot gets one of these, a colour and an angle
+  (`src/galaxy/topicStyle.ts`).
+
+These are **data textures**, saved as lossless PNG: R is the body, which the app tints, and G is the hot core, which it
+pushes toward white. Each scene renders with the `Raw` view transform and no dither, and the app
+loads them with no sRGB decode. Content stays inside each cell's inscribed circle, so the app can
+rotate a galaxy freely and mipmaps don't bleed between cells.
+
+Re-render both after editing a script:
+
+```bash
+blender --background attention-galaxy/assets/sprites.blend --python-expr "import bpy; [bpy.ops.render.render(write_still=True, scene=s.name) for s in bpy.data.scenes]"
+```
+
+The compiled OSL bytecode is stored in the file, so rendering needs no compiler. After editing a
+script in Blender's text editor, press the script node's update button to recompile it. In the
+Claude connector's background Blender that button can't run, because the connector's Python
+environment can't load `oslquery`; compile with `cycles.osl.update_internal_script` and set the
+node's `bytecode` and `bytecode_hash` by hand.

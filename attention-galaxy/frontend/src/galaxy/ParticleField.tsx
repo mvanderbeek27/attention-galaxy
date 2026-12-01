@@ -12,6 +12,7 @@ import { useFeed } from '../net/hooks'
 import { K_MAX } from '../net/types'
 import { nowSec } from './runtime'
 import { PARTICLE_FRAG, PARTICLE_VERT } from './shaders'
+import { STAR_SPRITES } from './sprites'
 import { sharedUniforms } from './uniforms'
 
 export const CAPACITY = 50_000
@@ -32,7 +33,7 @@ const TRAIL: [number, number][] = [
 function particleMaterial(lag: number, trail: number): ShaderMaterial {
   return new ShaderMaterial({
     // Shared uniform objects by reference; uLag and uTrail are this pass's own.
-    uniforms: { ...sharedUniforms, uLag: { value: lag }, uTrail: { value: trail } },
+    uniforms: { ...sharedUniforms, uSprite: { value: STAR_SPRITES }, uLag: { value: lag }, uTrail: { value: trail } },
     vertexShader: PARTICLE_VERT,
     fragmentShader: PARTICLE_FRAG,
     transparent: true,

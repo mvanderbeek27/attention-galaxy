@@ -1,5 +1,8 @@
 // GLSL for the three draw calls: particles, cluster glows, ring markers.
 // Colours are written as sRGB values straight to the framebuffer.
+import { TOPIC_COLORS } from './topicStyle'
+
+const NT = TOPIC_COLORS.length
 
 export const PARTICLE_VERT = /* glsl */ `
 #define K 64 // must equal K_MAX in net/types.ts
@@ -14,12 +17,16 @@ uniform vec3 uGateW;
 // and fainter (uTrail = alpha factor; 0 on the main pass).
 uniform float uLag;
 uniform float uTrail;
+uniform vec3 uTopicColor[${NT}]; // TOPIC_COLORS as raw display values
 attribute vec3 aMeta;   // x spawn time (s, < 0 = empty slot), y source (0 bsky, 1 wiki), z slot (< 0 = unassigned dust)
 attribute vec3 aJitter; // topic dot: offset around the cluster. dust: x extra distance along the flight, y z scatter
 varying float vAlpha;
 varying float vSrc;
+varying vec3 vTint;
 
 const float FLIGHT = 1.6;
+const vec3 BLUESKY = vec3(0.290, 0.639, 1.0); // #4aa3ff
+const vec3 WIKIPEDIA = vec3(0.961, 0.690, 0.255); // #f5b041
 const float FADE_TAU = 200.0; // seconds; ~10 min to reach the floor
 const float FLOOR = 0.12;
 const float DUST_FLIGHT = 1.2;
@@ -67,6 +74,9 @@ void main() {
   float t = clamp(age / flight, 0.0, 1.0);
   float e = t * t * (3.0 - 2.0 * t);
   vec3 p = mix(gate, target, e);
+  // Dots fly in their source colour and take their topic's colour as they land.
+  vTint = aMeta.y < 0.5 ? BLUESKY : WIKIPEDIA;
+  if (!dust) vTint = mix(vTint, uTopicColor[int(mod(aMeta.z + 0.5, ${NT}.0))], smoothstep(0.6, 1.0, t));
   // Slight arc: bulge sideways and up, scaled by the distance travelled.
   float arc = sin(3.14159265 * e) * length(target - gate) * (dust ? 0.06 : 0.12);
   p.y += arc;
@@ -103,28 +113,20 @@ void main() {
 `
 
 export const PARTICLE_FRAG = /* glsl */ `
+// Sprites baked in Blender (assets/sprites.blend, public/star-sprites.png): R body, G hot core. Left cell Bluesky's round
+// star with faint diffraction spikes, right cell Wikipedia's diamond with a diagonal glint.
+uniform sampler2D uSprite;
 varying float vAlpha;
 varying float vSrc;
+varying vec3 vTint;
 void main() {
-  vec2 c = gl_PointCoord - 0.5;
-  float a;
-  vec3 col;
-  if (vSrc < 0.5) {
-    // Bluesky: soft round dot, #4aa3ff, with a white-hot core that the bloom picks up.
-    float d = length(c) * 2.0;
-    float halo = 1.0 - smoothstep(0.0, 1.0, d);
-    halo *= halo;
-    float core = exp(-d * d * 14.0);
-    a = max(halo, core);
-    col = mix(vec3(0.290, 0.639, 1.0), vec3(0.85, 0.94, 1.0), core * 0.7);
-  } else {
-    // Wikipedia: small hard-edged diamond, #f5b041, with a pale centre glint.
-    float d = abs(c.x) + abs(c.y);
-    a = 1.0 - smoothstep(0.40, 0.5, d);
-    float glint = 1.0 - smoothstep(0.0, 0.22, d);
-    col = mix(vec3(0.961, 0.690, 0.255), vec3(1.0, 0.93, 0.78), glint * 0.65);
-  }
-  gl_FragColor = vec4(col, a * vAlpha);
+  // Inset a little so bilinear taps never reach the neighbouring cell.
+  vec2 pc = clamp(gl_PointCoord, 0.02, 0.98);
+  vec2 uv = vec2((pc.x + step(0.5, vSrc)) * 0.5, 1.0 - pc.y);
+  vec2 s = texture2D(uSprite, uv).rg;
+  // The white-hot core is what the bloom picks up.
+  vec3 col = mix(vTint, vec3(1.0), s.g * 0.7);
+  gl_FragColor = vec4(col, max(s.r, s.g) * vAlpha);
 }
 `
 
@@ -135,12 +137,17 @@ attribute vec3 aColor;
 attribute float aBoost;
 attribute float aAlpha;   // slot alpha (fades with the topic)
 attribute float aBirth;   // shader-clock time the topic was born, for the one-shot ring
+attribute vec2 aShape;    // x galaxy sprite cell 0..3, y angle (radians)
 varying vec3 vColor;
 varying float vBoost;
 varying float vAlpha;
 varying float vBirth;
+varying vec2 vCell;
+varying vec2 vRot;
 void main() {
   vColor = aColor;
+  vCell = vec2(mod(aShape.x, 2.0), 1.0 - floor(aShape.x / 2.0)) * 0.5; // uv origin of the cell
+  vRot = vec2(cos(aShape.y), sin(aShape.y));
   vBoost = aBoost;
   vAlpha = aAlpha;
   vBirth = aBirth;
@@ -157,11 +164,19 @@ varying vec3 vColor;
 varying float vBoost;
 varying float vAlpha;
 varying float vBirth;
+varying vec2 vCell;
+varying vec2 vRot;
+uniform sampler2D uGalaxy;
 void main() {
-  float d = length(gl_PointCoord - 0.5) * 2.0;
+  vec2 c = gl_PointCoord - 0.5;
+  float d = length(c) * 2.0;
   if (d > 1.0) discard;
-  // Wide haze plus a small bright nucleus, so each topic has a heart the bloom can catch.
-  float a = (exp(-d * d * 4.5) * 0.16 + exp(-d * d * 60.0) * 0.07) * vBoost;
+  // The topic's galaxy (sprite baked in Blender: R body, G nucleus and knots), turned by its angle.
+  // Sprite content stays inside the inscribed circle, so rotation never reaches the cell's corners.
+  c = mat2(vRot.x, vRot.y, -vRot.y, vRot.x) * vec2(c.x, -c.y);
+  vec2 g = texture2D(uGalaxy, vCell + (c + 0.5) * 0.5).rg;
+  // A faint wide haze under the galaxy keeps small topics visible from afar.
+  float a = (g.r * 0.30 + g.g * 0.14 + exp(-d * d * 4.5) * 0.05) * vBoost;
   // Birth: one soft ring expanding once over 2.5 s. Skipped for reduced motion.
   float age = uTime - vBirth;
   float ring = 0.0;
@@ -169,7 +184,8 @@ void main() {
     float p = age / 2.5;
     ring = smoothstep(0.09, 0.0, abs(d - (0.2 + 0.75 * p))) * (1.0 - p) * 0.3;
   }
-  gl_FragColor = vec4(mix(vColor, vec3(1.0), min(1.0, ring * 3.0)), (a + ring) * vAlpha);
+  vec3 col = mix(vColor, vec3(1.0), g.g * 0.5);
+  gl_FragColor = vec4(mix(col, vec3(1.0), min(1.0, ring * 3.0)), (a + ring) * vAlpha);
 }
 `
 

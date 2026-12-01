@@ -1,6 +1,7 @@
 import { Vector2, Vector3 } from 'three'
 import { K_MAX } from '../net/types'
 import { GATE_BLUESKY, GATE_WIKIPEDIA } from './runtime'
+import { TOPIC_COLORS, rawRgb } from './topicStyle'
 
 /** Uniform holders shared by every material; the scene updates `.value` each frame. */
 export const sharedUniforms = {
@@ -12,4 +13,5 @@ export const sharedUniforms = {
   uSlot: { value: Array.from({ length: K_MAX }, () => new Vector2(0, -1)) },
   uGateB: { value: GATE_BLUESKY },
   uGateW: { value: GATE_WIKIPEDIA },
+  uTopicColor: { value: TOPIC_COLORS.map((h) => new Vector3(...rawRgb(h))) },
 }

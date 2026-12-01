@@ -3,6 +3,7 @@ import { useClusters } from '../net/hooks'
 import { frameDue } from './FrameLimiter'
 import { SLOT_GATE_B, SLOT_GATE_W, runtime } from './runtime'
 import { topByRate } from './spike'
+import { topicColor } from './topicStyle'
 
 const LABEL_COUNT = 7
 const LABEL_PAD = 4
@@ -25,6 +26,8 @@ interface Entry {
   className: string
   /** Mark as newly formed. */
   isNew?: boolean
+  /** Topic colour, shown as a swatch that ties the label to its galaxy. */
+  color?: string
 }
 
 /**
@@ -49,6 +52,7 @@ export function Labels() {
           slot: c.c,
           text: c.label.length > 0 ? c.label.join(' · ') : 'New topic',
           className: 'cluster-label',
+          color: topicColor(c.c),
           // Von Restorff: one small tag marks the newcomer among otherwise identical
           // labels; it disappears by itself after 60 s (state flips to live). [[von-restorff-effect]]
           isNew: c.state === 'new' && c.label.length > 0,
@@ -127,6 +131,7 @@ export function Labels() {
             else els.current.delete(e.key)
           }}
         >
+          {e.color && <span className="topic-swatch" style={{ background: e.color }} />}
           {e.text}
           {e.isNew && <span className="new-tag">new</span>}
         </div>
