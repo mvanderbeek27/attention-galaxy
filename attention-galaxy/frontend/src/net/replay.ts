@@ -12,7 +12,11 @@ const TICK_MS = 50
 const LOOP_GAP_MS = 4000
 const MAX_BACKLOG_MS = 3000
 const RETRY_MS = 5000
+const MAX_RETRIES = 5
+const MAX_STEP_MS = 1000
 const ID_STRIDE = 100_000
+
+class FormatError extends Error {}
 
 export const REPLAY_SPEEDS = [1, 4] as const
 
@@ -65,6 +69,7 @@ export class ReplayFeed extends Feed {
   private durationMs = 0
   private cursor = 0
   private loop = 0
+  private failures = 0
   private base = 0
   private pos = 0
   private lastWall = 0
@@ -80,6 +85,7 @@ export class ReplayFeed extends Feed {
   }
 
   setSpeed(speed: number): void {
+    if (!Number.isFinite(speed) || speed <= 0) return
     this.speed = speed
     this.speedChange.emit(speed)
   }
@@ -125,14 +131,23 @@ export class ReplayFeed extends Feed {
       const samples = JSON.parse(lines[1]) as Record<string, Sample>
       this.samples = new Map(Object.entries(samples))
       this.entries = lines.slice(2).map((l) => JSON.parse(l) as Entry)
+      if (!Number.isFinite(header.duration_ms) || header.duration_ms <= 0) {
+        throw new FormatError('replay header has no valid duration_ms')
+      }
       this.durationMs = header.duration_ms
       this.replayLabel = formatLabel(header.hour)
-    } catch {
+    } catch (err) {
       if (this.closed) return
       this.setConn('closed')
-      this.timer = window.setTimeout(() => void this.load(), RETRY_MS)
+      this.failures += 1
+      if (err instanceof FormatError || err instanceof SyntaxError || this.failures >= MAX_RETRIES) {
+        console.error('replay failed to load', err)
+        return
+      }
+      this.timer = window.setTimeout(() => void this.load(), RETRY_MS * 2 ** (this.failures - 1))
       return
     }
+    this.failures = 0
     if (this.closed) return
     this.setConn('open')
     this.startLoop()
@@ -153,7 +168,7 @@ export class ReplayFeed extends Feed {
   private step(): void {
     if (this.closed) return
     const wall = performance.now()
-    this.pos += (wall - this.lastWall) * this.speed
+    this.pos += Math.min(wall - this.lastWall, MAX_STEP_MS) * this.speed
     this.lastWall = wall
     const entries = this.entries
     const staleBefore = this.pos - MAX_BACKLOG_MS

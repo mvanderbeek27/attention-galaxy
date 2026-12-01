@@ -5,7 +5,11 @@ import { REPLAY_SPEEDS, ReplayFeed } from '../net/replay'
 export function ReplayControls() {
   const feed = useFeed()
   const [speed, setSpeed] = useState(feed instanceof ReplayFeed ? feed.speed : 1)
-  useEffect(() => (feed instanceof ReplayFeed ? feed.speedChange.on(setSpeed) : undefined), [feed])
+  useEffect(() => {
+    if (!(feed instanceof ReplayFeed)) return undefined
+    setSpeed(feed.speed)
+    return feed.speedChange.on(setSpeed)
+  }, [feed])
   if (!(feed instanceof ReplayFeed)) return null
   return (
     <div className="replay-speed" role="group" aria-label="Replay speed">
