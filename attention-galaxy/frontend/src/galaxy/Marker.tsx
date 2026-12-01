@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, Points, ShaderMaterial, Vector3 } from 'three'
+import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, LinearSRGBColorSpace, Points, ShaderMaterial, Vector3 } from 'three'
 import { glowRadius, runtime } from './runtime'
 import { MARKER_FRAG, MARKER_VERT } from './shaders'
 import { sharedUniforms } from './uniforms'
@@ -35,7 +35,9 @@ export function Marker({ mode, color, clusterId, fixed, size = 16 }: Props) {
         uMinPx: { value: 10 },
         uMode: { value: MODE_CODE[mode] },
         uPhase: { value: 0.9 },
-        uColor: { value: new Color(color) },
+        // Raw display values, like the particle and star shaders (no linear conversion), so rings match the legend.
+        // (ClusterGlows still feeds linear-converted colours: its deeper, more saturated haze is the tuned look.)
+        uColor: { value: new Color().setStyle(color, LinearSRGBColorSpace) },
       },
       vertexShader: MARKER_VERT,
       fragmentShader: MARKER_FRAG,

@@ -4,6 +4,7 @@ import {
   AdditiveBlending,
   BufferAttribute,
   BufferGeometry,
+  Group,
   Points,
   ShaderMaterial,
 } from 'three'
@@ -20,6 +21,25 @@ const DUST_DIST_MIN = 25
 const DUST_DIST_SPAN = 20
 const DUST_SCATTER_SIGMA = 16
 const BATCH_SPREAD_S = 0.2 // spread a batch over its 200 ms window so arrivals are not clumped
+/** Trail ghosts drawn behind each flying topic dot: [lag in seconds, alpha factor]. */
+const TRAIL: [number, number][] = [
+  [0.045, 0.45],
+  [0.09, 0.28],
+  [0.14, 0.16],
+  [0.2, 0.08],
+]
+
+function particleMaterial(lag: number, trail: number): ShaderMaterial {
+  return new ShaderMaterial({
+    // Shared uniform objects by reference; uLag and uTrail are this pass's own.
+    uniforms: { ...sharedUniforms, uLag: { value: lag }, uTrail: { value: trail } },
+    vertexShader: PARTICLE_VERT,
+    fragmentShader: PARTICLE_FRAG,
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+  })
+}
 
 function gaussian(): number {
   // Box-Muller
@@ -36,7 +56,7 @@ function gaussian(): number {
 export function ParticleField() {
   const feed = useFeed()
 
-  const { points, meta, jitter, state } = useMemo(() => {
+  const { group, geometry, meta, jitter, state } = useMemo(() => {
     const geometry = new BufferGeometry()
     // `position` only exists so three.js knows the vertex count; the shader ignores it.
     geometry.setAttribute('position', new BufferAttribute(new Float32Array(CAPACITY * 3), 3))
@@ -46,18 +66,20 @@ export function ParticleField() {
     const jitterAttr = new BufferAttribute(new Float32Array(CAPACITY * 3), 3)
     geometry.setAttribute('aMeta', metaAttr)
     geometry.setAttribute('aJitter', jitterAttr)
-    const material = new ShaderMaterial({
-      uniforms: { ...sharedUniforms },
-      vertexShader: PARTICLE_VERT,
-      fragmentShader: PARTICLE_FRAG,
-      transparent: true,
-      depthWrite: false,
-      blending: AdditiveBlending,
-    })
-    const pts = new Points(geometry, material)
-    pts.frustumCulled = false // positions come from the shader
+    // One main pass plus a few trail passes over the same buffers. Each trail pass still runs
+    // the vertex shader for every slot (about 5x the vertex work in all), but drops dots that
+    // are not in flight at its top, so it adds almost no fragment work. Measured on the Iris Xe:
+    // effects plus trails cost about 3% of a core at the 30 fps cap.
+    const grp = new Group()
+    const passes = [new Points(geometry, particleMaterial(0, 0))] // main pass: no lag, not a trail
+    for (const [lag, alpha] of TRAIL) passes.push(new Points(geometry, particleMaterial(lag, alpha)))
+    for (const pts of passes) {
+      pts.frustumCulled = false // positions come from the shader
+      grp.add(pts)
+    }
     return {
-      points: pts,
+      group: grp,
+      geometry,
       meta: metaAttr,
       jitter: jitterAttr,
       state: { head: 0, pending: 0 },
@@ -112,11 +134,11 @@ export function ParticleField() {
 
   useEffect(
     () => () => {
-      points.geometry.dispose()
-      ;(points.material as ShaderMaterial).dispose()
+      geometry.dispose() // shared by every pass
+      for (const p of group.children as Points[]) (p.material as ShaderMaterial).dispose()
     },
-    [points],
+    [group, geometry],
   )
 
-  return <primitive object={points} />
+  return <primitive object={group} />
 }

@@ -1,7 +1,9 @@
 import { useEffect } from 'react'
 import { Canvas } from '@react-three/fiber'
+import { Color, LinearSRGBColorSpace } from 'three'
 import { useClusters, useFeed } from '../net/hooks'
 import { ClusterGlows } from './ClusterGlows'
+import { EFFECTS_ON, Effects } from './Effects'
 import { FrameLimiter } from './FrameLimiter'
 import { Marker } from './Marker'
 import { ParticleField } from './ParticleField'
@@ -43,10 +45,15 @@ export function GalaxyScene({
       camera={{ position: [0, 70, 340], fov: 50, near: 1, far: 3000 }}
       dpr={[1, 1.25]}
       frameloop="never"
+      linear
+      flat
       gl={{ antialias: false, powerPreference: 'high-performance' }}
-      onCreated={({ gl }) => gl.setClearColor('#05060a')}
+      // `linear` means no output encoding, so give the clear colour as raw display values
+      // (a plain '#05060a' would be converted to linear and come out nearly black).
+      onCreated={({ gl }) => gl.setClearColor(new Color().setRGB(5 / 255, 6 / 255, 10 / 255, LinearSRGBColorSpace))}
     >
       <FrameLimiter />
+      {EFFECTS_ON && <Effects />}
       <Stars />
       <ParticleField />
       <ClusterGlows clusters={snapshot?.clusters ?? []} selected={selected} />

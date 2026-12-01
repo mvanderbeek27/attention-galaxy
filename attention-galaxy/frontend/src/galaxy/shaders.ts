@@ -10,6 +10,10 @@ uniform vec3 uClusterPos[K];
 uniform vec2 uSlot[K]; // x slot alpha, y "since": dots spawned earlier belong to a previous topic
 uniform vec3 uGateB;
 uniform vec3 uGateW;
+// Trail passes redraw in-flight topic dots a little in the past (uLag seconds), smaller
+// and fainter (uTrail = alpha factor; 0 on the main pass).
+uniform float uLag;
+uniform float uTrail;
 attribute vec3 aMeta;   // x spawn time (s, < 0 = empty slot), y source (0 bsky, 1 wiki), z slot (< 0 = unassigned dust)
 attribute vec3 aJitter; // topic dot: offset around the cluster. dust: x extra distance along the flight, y z scatter
 varying float vAlpha;
@@ -29,14 +33,16 @@ void hide() {
 }
 
 void main() {
-  float age = uTime - aMeta.x;
+  float age = uTime - aMeta.x - uLag;
   vSrc = aMeta.y;
-  if (aMeta.x < 0.0 || age < 0.0) {
+  bool trail = uTrail > 0.0;
+  bool dust = aMeta.z < -0.5;
+  // Trails: topic dots only, only while flying, never with reduced motion.
+  if (aMeta.x < 0.0 || age < 0.0 || (trail && (dust || age > FLIGHT || uReduced > 0.5))) {
     hide();
     return;
   }
   vec3 gate = aMeta.y < 0.5 ? uGateB : uGateW;
-  bool dust = aMeta.z < -0.5;
   vec3 target;
   float slotAlpha = 1.0;
   if (dust) {
@@ -83,9 +89,14 @@ void main() {
     alpha = intro * (body + flash) * slotAlpha;
     world = aMeta.y < 0.5 ? 1.7 : 2.4;
   }
-  vAlpha = alpha;
-
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  // Depth cue: far dots dim a little so the galaxy reads as a volume, not a flat sheet.
+  alpha *= mix(1.0, 0.55, smoothstep(260.0, 720.0, -mv.z));
+  if (trail) {
+    alpha *= uTrail;
+    world *= 0.8;
+  }
+  vAlpha = alpha;
   gl_PointSize = clamp(world * uScale / -mv.z, dust ? 1.5 : 2.0, 22.0);
   gl_Position = projectionMatrix * mv;
 }
@@ -99,16 +110,19 @@ void main() {
   float a;
   vec3 col;
   if (vSrc < 0.5) {
-    // Bluesky: soft round dot, #4aa3ff
+    // Bluesky: soft round dot, #4aa3ff, with a white-hot core that the bloom picks up.
     float d = length(c) * 2.0;
-    a = 1.0 - smoothstep(0.0, 1.0, d);
-    a *= a;
-    col = vec3(0.290, 0.639, 1.0);
+    float halo = 1.0 - smoothstep(0.0, 1.0, d);
+    halo *= halo;
+    float core = exp(-d * d * 14.0);
+    a = max(halo, core);
+    col = mix(vec3(0.290, 0.639, 1.0), vec3(0.85, 0.94, 1.0), core * 0.7);
   } else {
-    // Wikipedia: small hard-edged diamond, #f5b041
+    // Wikipedia: small hard-edged diamond, #f5b041, with a pale centre glint.
     float d = abs(c.x) + abs(c.y);
     a = 1.0 - smoothstep(0.40, 0.5, d);
-    col = vec3(0.961, 0.690, 0.255);
+    float glint = 1.0 - smoothstep(0.0, 0.22, d);
+    col = mix(vec3(0.961, 0.690, 0.255), vec3(1.0, 0.93, 0.78), glint * 0.65);
   }
   gl_FragColor = vec4(col, a * vAlpha);
 }
@@ -146,7 +160,8 @@ varying float vBirth;
 void main() {
   float d = length(gl_PointCoord - 0.5) * 2.0;
   if (d > 1.0) discard;
-  float a = exp(-d * d * 4.5) * 0.16 * vBoost;
+  // Wide haze plus a small bright nucleus, so each topic has a heart the bloom can catch.
+  float a = (exp(-d * d * 4.5) * 0.16 + exp(-d * d * 60.0) * 0.07) * vBoost;
   // Birth: one soft ring expanding once over 2.5 s. Skipped for reduced motion.
   float age = uTime - vBirth;
   float ring = 0.0;
@@ -155,6 +170,34 @@ void main() {
     ring = smoothstep(0.09, 0.0, abs(d - (0.2 + 0.75 * p))) * (1.0 - p) * 0.3;
   }
   gl_FragColor = vec4(mix(vColor, vec3(1.0), min(1.0, ring * 3.0)), (a + ring) * vAlpha);
+}
+`
+
+// Backdrop stars: fixed pixel size per star, a slight colour spread, and a slow twinkle.
+export const STAR_VERT = /* glsl */ `
+uniform float uTime;
+uniform float uReduced;
+attribute vec3 aStar; // x size px, y twinkle phase, z warmth 0 (blue-white) .. 1 (warm)
+varying float vAlpha;
+varying float vWarm;
+void main() {
+  float tw = uReduced > 0.5 ? 1.0 : 0.82 + 0.18 * sin(uTime * (0.6 + fract(aStar.y) * 0.9) + aStar.y * 6.2831);
+  vAlpha = (0.35 + 0.3 * smoothstep(1.0, 2.6, aStar.x)) * tw;
+  vWarm = aStar.z;
+  gl_PointSize = aStar.x;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`
+
+export const STAR_FRAG = /* glsl */ `
+varying float vAlpha;
+varying float vWarm;
+void main() {
+  float d = length(gl_PointCoord - 0.5) * 2.0;
+  if (d > 1.0) discard;
+  float a = 1.0 - smoothstep(0.2, 1.0, d);
+  vec3 col = mix(vec3(0.70, 0.78, 1.0), vec3(1.0, 0.86, 0.72), vWarm);
+  gl_FragColor = vec4(col, a * vAlpha);
 }
 `
 

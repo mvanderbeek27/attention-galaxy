@@ -21,9 +21,21 @@ const FLY_SECONDS = 0.9
 const FLY_DISTANCE = 90
 const CLICK_MAX_MOVE_PX = 5
 const CLICK_MAX_MS = 400
+/** On load the camera glides in from further out to its home position. */
+const INTRO_SECONDS = 2.8
+const INTRO_FROM = new Vector3(0, 150, 640)
+/** After this long without input the view starts a slow orbit (about 4 min per turn at 30 fps). */
+const IDLE_SECONDS = 25
+const IDLE_SPEED = 0.5
+
+/** Smootherstep: zero velocity and acceleration at both ends, so moves start and land softly. */
+function smoother(t: number): number {
+  return t * t * t * (t * (t * 6 - 15) + 10)
+}
 
 interface Fly {
   start: number
+  duration: number
   fromPos: Vector3
   fromTarget: Vector3
   toPos: Vector3
@@ -45,8 +57,31 @@ export function SceneRig({
   const { camera, size, gl } = useThree()
   const controls = useRef<OrbitControlsImpl>(null)
   const fly = useRef<Fly | null>(null)
+  const lastInput = useRef(0)
   const onSelectRef = useRef(onSelect)
   onSelectRef.current = onSelect
+
+  // Intro glide, as an ordinary fly so any user input cancels it. Skipped for reduced motion.
+  // Reads the media query directly: runtime.reducedMotion is set by the parent's effect,
+  // which runs after this child effect on first mount. The orbit target starts at the origin.
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const home = camera.position.clone()
+    camera.position.copy(INTRO_FROM)
+    fly.current = {
+      start: nowSec(),
+      duration: INTRO_SECONDS,
+      fromPos: INTRO_FROM.clone(),
+      fromTarget: new Vector3(),
+      toPos: home,
+      toTarget: new Vector3(),
+    }
+    return () => {
+      // StrictMode remounts: put the camera back so the second run starts from the same place.
+      camera.position.copy(home)
+      fly.current = null
+    }
+  }, [camera])
 
   useFrame((_state, dt) => {
     const cam = camera as PerspectiveCamera
@@ -70,6 +105,13 @@ export function SceneRig({
     }
 
     runFly(nowSec(), cam)
+
+    // Idle drift: a slow orbit once nobody has touched the view for a while.
+    const ctl = controls.current
+    if (ctl) {
+      const idle = !fly.current && !runtime.reducedMotion && nowSec() - lastInput.current > IDLE_SECONDS
+      if (ctl.autoRotate !== idle) ctl.autoRotate = idle
+    }
 
     // Project clusters and gates to CSS pixels for labels and picking.
     cam.updateMatrixWorld()
@@ -106,8 +148,8 @@ export function SceneRig({
     const f = fly.current
     const ctl = controls.current
     if (!f || !ctl) return
-    const t = Math.min(1, (elapsed - f.start) / FLY_SECONDS)
-    const e = t * t * (3 - 2 * t)
+    const t = Math.min(1, (elapsed - f.start) / f.duration)
+    const e = smoother(t)
     cam.position.lerpVectors(f.fromPos, f.toPos, e)
     ctl.target.lerpVectors(f.fromTarget, f.toTarget, e)
     ctl.update()
@@ -140,6 +182,7 @@ export function SceneRig({
 
     const onDown = (e: PointerEvent) => {
       down = { x: e.clientX, y: e.clientY, t: performance.now() }
+      lastInput.current = nowSec()
     }
     const onUp = (e: PointerEvent) => {
       if (!down) return
@@ -163,6 +206,7 @@ export function SceneRig({
       const dir = camera.position.clone().sub(target).normalize()
       fly.current = {
         start: nowSec(),
+        duration: FLY_SECONDS,
         fromPos: camera.position.clone(),
         fromTarget: ctl.target.clone(),
         toPos: target.clone().addScaledVector(dir, FLY_DISTANCE),
@@ -188,8 +232,15 @@ export function SceneRig({
       rotateSpeed={0.6}
       minDistance={40}
       maxDistance={700}
+      autoRotateSpeed={IDLE_SPEED}
       onStart={() => {
         fly.current = null // the user took over
+        lastInput.current = nowSec()
+      }}
+      onEnd={() => {
+        // Count idle time from release, so a long drag never hands over to the drift mid-gesture.
+        // (OrbitControls fires start/end for wheel and touch too.)
+        lastInput.current = nowSec()
       }}
     />
   )
