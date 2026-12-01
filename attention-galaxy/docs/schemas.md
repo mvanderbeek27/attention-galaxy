@@ -107,3 +107,13 @@ On connect, the server immediately sends the latest `clusters` and `status` mess
 - `GET /api/items?ids=a,b,c` → `{"items": [{"id", "source", "text", "lang", "url", "ts_event"}]}` for ids still in the server's recent-items buffer (last 20,000). Missing ids are omitted.
 - `GET /api/translate?ids=a,b,c` → `{"translations": {"<id>": {"text": "<English>", "from": "<lang or null>"}}}` for up to 3 ids (duplicates dropped). Only items that were translated appear: English items, untagged mostly-ASCII text, languages without a cached model and unchanged output are left out. A translator error returns HTTP 503 (retry later), never an empty 200. On demand only (the detail panel's samples): it runs opus-mt models on the CPU, ~0.1 CPU-s per post, so translating every incoming post would cost more than a core. The first request in a language takes ~1 s while its model loads.
 - `GET /api/health` → `{"ok": true}`.
+
+## 5. Static replay file (no backend)
+
+`python -m galaxy.export_replay --raw data/raw --hour 2026-11-30T21 --out frontend/replay/replay.ndjson.gz` (`make replay-export HOUR=...`) runs the pipeline over one recorded hour on a virtual clock, as fast as the CPU allows, and taps the messages section 3 describes. Gzip, one JSON value per line, time 0 = the first `clusters` message (the warm-up is cut):
+
+1. Header: `{"v":1,"hour","start","recorded_start","duration_ms","keep_every","stats"}`.
+2. Sample posts, keyed by a short id that the `samples` lists in `clusters` refer to: `{"<key>": {"s":"b"|"w","x":text,"l":lang,"u":url,"t":unix s,"tr":{"text","from"}?}}`. `tr` is the English translation made at export time (the same rules as `/api/translate`), so the detail panel needs no backend.
+3. Messages: `[ms,"i",[src,slot,src,slot,...]]` (src 0 Bluesky, 1 Wikipedia; only what the scene draws), `[ms,"c",<clusters>]` and `[ms,"s",<status>]`, with `t` and `born` in seconds since time 0.
+
+`VITE_REPLAY_URL=replay.ndjson.gz VITE_BASE=/galaxy/ npm run build` (`make replay-build BASE=/galaxy/`) builds a static `dist/` whose `ReplayFeed` (`src/net/replay.ts`) plays the file instead of opening `/ws`: 1x or 4x, looping with topic ids offset per loop. The frontend fetches nothing else at startup.

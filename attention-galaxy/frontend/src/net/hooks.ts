@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react'
 import type { Feed } from './feed'
 import { MockFeed } from './mock'
 import { WsFeed } from './client'
+import { ReplayFeed, replayUrl } from './replay'
 import type { ClustersMessage, ConnState, StatusMessage } from './types'
 
 let feed: Feed | null = null
@@ -9,8 +10,10 @@ let feed: Feed | null = null
 /** One feed per page (survives React StrictMode's double mount). `?mock=1` selects the mock. */
 export function getFeed(): Feed {
   if (!feed) {
+    const url = replayUrl()
     const mock = new URLSearchParams(location.search).get('mock')
-    feed = mock !== null && mock !== '0' ? new MockFeed() : new WsFeed()
+    if (url) feed = new ReplayFeed(url)
+    else feed = mock !== null && mock !== '0' ? new MockFeed() : new WsFeed()
   }
   return feed
 }

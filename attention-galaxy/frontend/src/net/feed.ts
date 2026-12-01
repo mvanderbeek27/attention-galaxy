@@ -38,6 +38,7 @@ export abstract class Feed {
   lastClusters: ClustersMessage | null = null
   lastStatus: StatusMessage | null = null
   connState: ConnState = 'connecting'
+  replayLabel: string | null = null
   /** Topic id -> how it ended, so the detail panel can say more than "gone". */
   readonly fates = new Map<number, Fate>()
 
