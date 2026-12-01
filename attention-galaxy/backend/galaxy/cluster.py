@@ -2,8 +2,13 @@
 
 How it works (docs/schemas.md section 3 is the wire contract):
 - Every embedded item is compared with the live topics' centroids. It joins the most similar
-  topic if that similarity clears the topic's own join threshold; otherwise it waits in the
+  topic if that similarity clears the topic's own join threshold and the item shares one of the
+  topic's anchor words (or is very close, anchor_free_sim); otherwise it waits in the
   unassigned buffer (sent to the view as c = -1, "dust").
+- Anchor words are what make a topic a subject rather than a mood or a language: words that at
+  least anchor_share of its items use and that are anchor_lift times more common there than in
+  recent text of the same script. A candidate becomes a topic only if anchor_cover of its items
+  carry one. Anchors are also the label. Wikipedia edits count only their article title.
 - Every `discover_interval` seconds the unassigned buffer is clustered (PCA to a few dozen
   dimensions, then HDBSCAN). Each dense group becomes a new topic, unless most of it would
   qualify for an existing topic, in which case it is absorbed there.
@@ -31,7 +36,7 @@ from sklearn.cluster import HDBSCAN
 from sklearn.decomposition import PCA
 
 from .schema import Item
-from .text import tokenize
+from .text import item_terms, script_of
 
 log = logging.getLogger("galaxy.cluster")
 
@@ -40,6 +45,8 @@ RATE_WINDOW_S = 60.0
 RECENT_ITEMS = 300      # token sets kept per topic for keyword labels
 RESERVOIR = 64          # recent member vectors kept per topic for merge tests
 RADIUS = 100.0
+BACKGROUND_ITEMS = 20000
+MAX_ANCHORS = 8
 SRC_CODE = {"bluesky": "b", "wikipedia": "w"}
 
 
@@ -89,19 +96,78 @@ class TopicParams:
     new_state_s: float = 60.0
     layout_interval: float = 10.0
     lr_min: float = 0.01            # centroid learning-rate floor, so old topics can still drift
+    anchor_share: float = 0.25
+    anchor_lift: float = 15.0
+    anchor_cover: float = 0.6
+    anchor_free_sim: float = 0.75
 
 
 class _Entry:
     """One unassigned item waiting in the discovery buffer."""
-    __slots__ = ("item", "vec", "t", "taken")
+    __slots__ = ("item", "vec", "t", "taken", "terms")
 
-    def __init__(self, item: Item, vec: np.ndarray, t: float):
-        self.item, self.vec, self.t, self.taken = item, vec, t, False
+    def __init__(self, item: Item, vec: np.ndarray, t: float, terms: frozenset):
+        self.item, self.vec, self.t, self.taken, self.terms = item, vec, t, False, terms
+
+
+class _Background:
+    def __init__(self, cap: int = BACKGROUND_ITEMS):
+        self.cap = cap
+        self.docs: deque[tuple[frozenset, frozenset]] = deque()
+        self.df: Counter = Counter()
+        self.script_docs: Counter = Counter()
+
+    def add(self, terms: frozenset) -> None:
+        scripts = frozenset(script_of(w) for w in terms)
+        self.docs.append((terms, scripts))
+        self.df.update(terms)
+        self.script_docs.update(scripts)
+        if len(self.docs) > self.cap:
+            old, old_scripts = self.docs.popleft()
+            _decrement(self.df, old)
+            _decrement(self.script_docs, old_scripts)
+
+    def share(self, w: str) -> float:
+        return (self.df.get(w, 0) + 1) / (self.script_docs.get(script_of(w), 0) + 1)
+
+
+def _decrement(counter: Counter, keys: frozenset) -> None:
+    for k in keys:
+        c = counter[k] - 1
+        if c > 0:
+            counter[k] = c
+        else:
+            del counter[k]
+
+
+def find_anchors(term_sets: list[frozenset], bg: _Background, min_share: float,
+                 min_lift: float) -> tuple[list[str], float]:
+    n = len(term_sets)
+    if not n:
+        return [], 0.0
+    df: Counter = Counter()
+    for s in term_sets:
+        df.update(s)
+    scored = []
+    for w, c in df.items():
+        share = c / n
+        if share < min_share:
+            continue
+        lift = share / bg.share(w)
+        if lift >= min_lift and lift > 1.0:
+            scored.append((share * math.log(lift), w))
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    anchors = [w for _, w in scored[:MAX_ANCHORS]]
+    if not anchors:
+        return [], 0.0
+    keys = set(anchors)
+    cover = sum(1 for s in term_sets if not keys.isdisjoint(s)) / n
+    return anchors, cover
 
 
 class _Topic:
     __slots__ = ("id", "slot", "born", "centroid", "n", "threshold", "size", "t_size", "stamps",
-                 "recent", "samples", "vecs", "last_t")
+                 "recent", "samples", "vecs", "vec_terms", "last_t", "anchors", "anchor_set")
 
     def __init__(self, tid: int, slot: int, born: float, centroid: np.ndarray, threshold: float):
         self.id, self.slot, self.born = tid, slot, born
@@ -114,18 +180,31 @@ class _Topic:
         self.recent: deque[tuple[str, frozenset]] = deque(maxlen=RECENT_ITEMS)
         self.samples: deque[str] = deque(maxlen=3)
         self.vecs: deque[np.ndarray] = deque(maxlen=RESERVOIR)
+        self.vec_terms: deque[frozenset] = deque(maxlen=RESERVOIR)
         self.last_t = born
+        self.anchors: list[str] = []
+        self.anchor_set: frozenset = frozenset()
+
+    def set_anchors(self, anchors: list[str]) -> None:
+        self.anchors = anchors
+        self.anchor_set = frozenset(anchors)
+
+    def term_sets(self) -> list[frozenset]:
+        return [s for _, s in self.recent]
 
     def decayed_size(self, now: float) -> float:
         return self.size * 0.5 ** (max(now - self.t_size, 0.0) / HALF_LIFE_S)
 
-    def add(self, item: Item, vec: np.ndarray, t: float, lr_min: float, learn: bool = True) -> None:
+    def add(self, item: Item, vec: np.ndarray, t: float, lr_min: float, learn: bool = True,
+            terms: Optional[frozenset] = None) -> None:
         self.size = self.decayed_size(t) + 1.0
         self.t_size = max(self.t_size, t)
         self.stamps.append(t)
-        self.recent.append((SRC_CODE.get(item.source, "b"), frozenset(tokenize(item.text))))
+        terms = item_terms(item) if terms is None else terms
+        self.recent.append((SRC_CODE.get(item.source, "b"), terms))
         self.samples.append(item.id)
         self.vecs.append(vec)
+        self.vec_terms.append(terms)
         self.last_t = max(self.last_t, t)
         self.n += 1
         if learn:
@@ -164,14 +243,16 @@ def run_discovery_job(job: DiscoveryJob) -> list[Candidate]:
     if job.pair_threshold is not None:
         rest = np.flatnonzero(labels == -1)
         groups += [rest[g] for g in _linked_groups(X[rest], job.pair_threshold, p)]
-    out = []
-    for idx in groups:
-        c = X[idx].mean(axis=0)
-        c = (c / max(float(np.linalg.norm(c)), 1e-9)).astype(np.float32)
-        sims = X[idx] @ c
-        out.append(Candidate(idx, c, float(np.percentile(sims, p.threshold_pct)), float(sims.mean())))
+    out = [_candidate(X, idx, p) for idx in groups]
     out.sort(key=lambda cand: -len(cand.idx))
     return out
+
+
+def _candidate(X: np.ndarray, idx: np.ndarray, p: TopicParams) -> Candidate:
+    c = X[idx].mean(axis=0)
+    c = (c / max(float(np.linalg.norm(c)), 1e-9)).astype(np.float32)
+    sims = X[idx] @ c
+    return Candidate(idx, c, float(np.percentile(sims, p.threshold_pct)), float(sims.mean()))
 
 
 def _linked_groups(X: np.ndarray, thr: float, p: TopicParams, block: int = 512) -> list[np.ndarray]:
@@ -225,6 +306,7 @@ class Clusterer:
         self._pos_scale: Optional[float] = None
         self._layout_t = -math.inf
         self._mean: Optional[np.ndarray] = None  # frozen embedding mean (see TopicParams.center)
+        self.background = _Background()
 
     # ---- state --------------------------------------------------------------
     @property
@@ -261,35 +343,48 @@ class Clusterer:
         """Assign a batch. Returns slots (-1 = unassigned), or None while warming up."""
         now = time.time() if now is None else now
         vecs = self._centered(np.asarray(vecs, dtype=np.float32))
+        terms = [item_terms(it) for it in items]
         if self.warming:
             if self._warm_start is None:
                 self._warm_start = now
             self._warm_seen += len(items)
-            for it, v in zip(items, vecs):
-                self.buffer.append(_Entry(it, v, now))
+            for it, v, ts in zip(items, vecs, terms):
+                self.buffer.append(_Entry(it, v, now, ts))
+                self.background.add(ts)
             return None
+        if not items:
+            return []
         alive = self.topics()
         out = []
         if alive:
-            C = np.stack([t.centroid for t in alive])
-            thr = np.array([t.threshold for t in alive], dtype=np.float32)
-            sims = vecs @ C.T                        # (n_items, n_topics)
-            ok = sims >= np.maximum(thr, self.p.assign_floor)[None, :]
+            ok, sims = self._qualifies(alive, vecs, terms)
             best = np.where(ok, sims, -np.inf).argmax(axis=1)
             has = ok[np.arange(len(items)), best]
         else:
             best = np.zeros(len(items), dtype=int)
             has = np.zeros(len(items), dtype=bool)
-        for i, (it, v) in enumerate(zip(items, vecs)):
+        for i, (it, v, ts) in enumerate(zip(items, vecs, terms)):
             if has[i]:
                 t = alive[int(best[i])]
-                t.add(it, v, now, self.p.lr_min)
+                t.add(it, v, now, self.p.lr_min, terms=ts)
                 out.append(t.slot)
             else:
-                self.buffer.append(_Entry(it, v, now))
+                self.buffer.append(_Entry(it, v, now, ts))
+                self.background.add(ts)
                 out.append(-1)
             self._outcomes.append((now, bool(has[i])))
         return out
+
+    def _qualifies(self, topics: list[_Topic], vecs: np.ndarray,
+                   terms: list[frozenset]) -> tuple[np.ndarray, np.ndarray]:
+        C = np.stack([t.centroid for t in topics])
+        thr = np.array([max(t.threshold, self.p.assign_floor) for t in topics], dtype=np.float32)
+        sims = vecs @ C.T
+        ok = sims >= thr[None, :]
+        if self.p.anchor_cover > 0:
+            for i, j in zip(*np.nonzero(ok & (sims < self.p.anchor_free_sim))):
+                ok[i, j] = not topics[j].anchor_set.isdisjoint(terms[i])
+        return ok, sims
 
     def _centered(self, vecs: np.ndarray) -> np.ndarray:
         if self._mean is None:
@@ -347,12 +442,21 @@ class Clusterer:
             if len(members) < self.p.min_topic_size or cand.cohesion < floor:
                 continue
             M = np.stack([e.vec for e in members])
-            target = self._absorber(M)
+            target, fits = self._absorber(M, [e.terms for e in members])
             if target is not None:
-                for e in members:
-                    target.add(e.item, e.vec, e.t, self.p.lr_min)
-                    e.taken = True
+                for e, fit in zip(members, fits):
+                    if fit:
+                        target.add(e.item, e.vec, e.t, self.p.lr_min, terms=e.terms)
+                        e.taken = True
                 continue
+            anchors, cover = self._anchors([e.terms for e in members])
+            if self.p.anchor_cover > 0:
+                if cover < self.p.anchor_cover:
+                    continue
+                members = [e for e in members if not set(anchors).isdisjoint(e.terms)]
+                if len(members) < self.p.min_topic_size:
+                    continue
+                cand = _candidate(np.stack([e.vec for e in members]), np.arange(len(members)), self.p)
             slot = self._free_slot(now)
             if slot is None:
                 if not made_room:
@@ -362,8 +466,9 @@ class Clusterer:
             t = _Topic(self._next_id, slot, now, cand.centroid,
                        max(cand.threshold, self.p.assign_floor))
             self._next_id += 1
+            t.set_anchors(anchors)
             for e in sorted(members, key=lambda e: e.t):
-                t.add(e.item, e.vec, e.t, self.p.lr_min, learn=False)
+                t.add(e.item, e.vec, e.t, self.p.lr_min, learn=False, terms=e.terms)
                 e.taken = True
             self.slots[slot] = t
             self._events.append({"type": "born", "c": slot, "id": t.id})
@@ -394,16 +499,17 @@ class Clusterer:
             return 0
         return self.apply_discovery(job, run_discovery_job(job), now)
 
-    def _absorber(self, M: np.ndarray) -> Optional[_Topic]:
-        """The existing topic most of these vectors would join, if any."""
+    def _absorber(self, M: np.ndarray, terms: list[frozenset]) -> tuple[Optional[_Topic], np.ndarray]:
+        """The existing topic most of these items would join, if any, and which of them fit it."""
         alive = self.topics()
         if not alive:
-            return None
-        C = np.stack([t.centroid for t in alive])
-        thr = np.array([max(t.threshold, self.p.assign_floor) for t in alive], dtype=np.float32)
-        share = ((M @ C.T) >= thr[None, :]).mean(axis=0)
+            return None, np.zeros(len(M), dtype=bool)
+        ok, _ = self._qualifies(alive, M, terms)
+        share = ok.mean(axis=0)
         j = int(share.argmax())
-        return alive[j] if share[j] >= self.p.merge_share else None
+        if share[j] < self.p.merge_share:
+            return None, np.zeros(len(M), dtype=bool)
+        return alive[j], ok[:, j]
 
     def _free_slot(self, now: float) -> Optional[int]:
         for s, t in enumerate(self.slots):
@@ -434,8 +540,20 @@ class Clusterer:
                 self._retire(t, now, {"type": "retired", "c": t.slot, "id": t.id})
         if now - self._last_merge >= self.p.merge_interval:
             self._last_merge = now
+            self._refresh_anchors()
             if self._merge_pass(now):
                 self.update_layout(now, force=True)
+
+    def _anchors(self, term_sets: list[frozenset]) -> tuple[list[str], float]:
+        return find_anchors(term_sets, self.background, self.p.anchor_share, self.p.anchor_lift)
+
+    def _refresh_anchors(self) -> None:
+        if self.p.anchor_cover <= 0:
+            return
+        for t in self.topics():
+            anchors, _ = self._anchors(t.term_sets())
+            if anchors:
+                t.set_anchors(anchors)
 
     def _merge_pass(self, now: float) -> bool:
         alive = self.topics()
@@ -460,7 +578,8 @@ class Clusterer:
                 continue
             if not small.vecs:
                 continue
-            share = float(((np.stack(small.vecs) @ big.centroid) >= max(big.threshold, self.p.assign_floor)).mean())
+            vecs = np.stack(small.vecs)
+            share = float(self._qualifies([big], vecs, list(small.vec_terms))[0][:, 0].mean())
             if share < self.p.merge_share:
                 continue
             self._absorb(big, small, now)
@@ -478,7 +597,11 @@ class Clusterer:
         big.stamps = deque(sorted([*big.stamps, *small.stamps]))
         big.recent.extend(small.recent)
         big.vecs.extend(small.vecs)
+        big.vec_terms.extend(small.vec_terms)
         big.last_t = max(big.last_t, small.last_t)
+        if self.p.anchor_cover > 0:
+            anchors, _ = self._anchors(big.term_sets())
+            big.set_anchors(anchors or big.anchors)
         self._retire(small, now, {"type": "merged", "c": small.slot, "id": small.id, "into": big.slot,
                                   "into_id": big.id})
 
@@ -531,13 +654,6 @@ class Clusterer:
         now = time.time() if now is None else now
         self.update_layout(now)
         alive = self.topics()
-        # document frequency of every term across all topics' recent items (for label scoring)
-        global_df: Counter = Counter()
-        n_docs = 0
-        for t in alive:
-            for _, toks in t.recent:
-                global_df.update(toks)
-                n_docs += 1
         out = []
         cutoff = now - RATE_WINDOW_S
         for t in alive:
@@ -545,13 +661,7 @@ class Clusterer:
                 t.stamps.popleft()
             n = len(t.recent)
             mix = Counter(s for s, _ in t.recent)
-            df: Counter = Counter()
-            for _, toks in t.recent:
-                df.update(toks)
-            min_df = 2 if n >= 10 else 1
-            scored = [(cnt * math.log((n_docs + 1) / (global_df[w] + 1) + 1.0), w)
-                      for w, cnt in df.items() if cnt >= min_df]
-            scored.sort(key=lambda x: (-x[0], x[1]))
+            label = t.anchors[:3] or find_anchors(t.term_sets(), self.background, 2 / max(n, 2), 1.0)[0][:3]
             pos = self._pos_by_id.get(t.id, np.zeros(3))
             out.append({
                 "c": t.slot,
@@ -561,7 +671,7 @@ class Clusterer:
                 "pos": [round(float(v), 2) for v in pos],
                 "size": round(t.decayed_size(now), 2),
                 "rate": float(len(t.stamps)),
-                "label": [w for _, w in scored[:3]],
+                "label": label,
                 "samples": list(t.samples),
                 "mix": {"b": round(mix["b"] / n, 3) if n else 0.0,
                         "w": round(mix["w"] / n, 3) if n else 0.0},

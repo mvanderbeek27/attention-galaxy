@@ -2,6 +2,12 @@
 from __future__ import annotations
 
 import re
+import unicodedata
+from functools import lru_cache
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .schema import Item
 
 _URL_RE = re.compile(r"https?://\S+|www\.\S+")
 _MENTION_RE = re.compile(r"@[\w.\-]+")
@@ -33,7 +39,10 @@ _JUNK = """don didn doesn hasn isn wasn weren ain couldn wouldn shouldn haven ar
 added category removed fixed updated adding link links need
 http https www com org net html htm amp bsky app social jpg png gif mp4 via rt src href status
 com.br edit edits page the wikipedia wiki undid revision revert reverted summary section talk
-nbsp quot""".split()
+nbsp quot
+morning thanks thank hello please goodnight
+january february march april may june july august september october november december
+jan feb mar apr jun jul aug sep sept oct nov dec""".split()
 
 # Common meaningless CJK/Thai bigrams (particles, auxiliaries, pronouns, "is/not/have").
 _CJK_STOP = """して です ます った ない これ それ ている する から まし 的な 我们 这个 一个 不是 没有 什么
@@ -41,6 +50,8 @@ _CJK_STOP = """して です ます った ない これ それ ている する
 ので のに でし でした ませ しい しま して いた いて って んだ のは には では への とい への たら
 だけ まで より など その この あの どの 我的 你的 他的 的是 是我 了一 在这 就是 可以 因为 所以 但是 如果 还是
 已经 自己 一下 一些 这些 那个 这样 那样 我们 你们 他们 她们 的人 有点 觉得 知道 时候 现在 真的 的话
+おは はよ よう うご ござ ざい いま ます おや やす すみ みな なさ さい こん んに にち ちは ばん んは
+てる てい なん いう でも てた ちゃ じゃ けど だよ よね かな
 ครับ ค่ะ คะ นะคะ นะครับ ที่จะ ของเรา ที่เป็น""".split()
 
 STOPWORDS = frozenset(_EN + _ES + _DE + _FR + _PT + _IT + _JUNK)
@@ -85,3 +96,26 @@ def tokenize(text: str) -> list[str]:
     rest = _THAI_RUN_RE.sub(" ", _CJK_RUN_RE.sub(" ", text))
     words = [t for t in _TOKEN_RE.findall(rest) if len(t) <= MAX_TOKEN_LEN and t not in STOPWORDS]
     return words + out
+
+
+def item_terms(item: "Item") -> frozenset:
+    """An item's words for anchors and labels; a Wikipedia edit counts only its article title."""
+    if item.source == "wikipedia":
+        title = (item.meta or {}).get("title") or item.text.split(" — ", 1)[0]
+        return frozenset(tokenize(title))
+    return frozenset(tokenize(item.text))
+
+
+def script_of(term: str) -> str:
+    """The writing system of a term's first letter, so a word is compared only with text in the same script."""
+    return _script_of_char(term[0])
+
+
+@lru_cache(maxsize=4096)
+def _script_of_char(ch: str) -> str:
+    if _CJK_RUN_RE.match(ch):
+        return "CJK"
+    try:
+        return unicodedata.name(ch).split()[0]
+    except ValueError:
+        return "OTHER"

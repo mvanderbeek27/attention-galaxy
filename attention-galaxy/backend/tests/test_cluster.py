@@ -26,7 +26,8 @@ def noise(rng, n):
 def warmed(rng, centers, params=None):
     """Warm up on 300 topic items plus 100 random ones (real buffers always have background).
     These synthetic vectors have no shared direction, so centering is off (tested on its own below)."""
-    cl = Clusterer(params or TopicParams(warm_items=400, warm_min=100, warm_seconds=60, center=False))
+    cl = Clusterer(params or TopicParams(warm_items=400, warm_min=100, warm_seconds=60, center=False,
+                                         anchor_cover=0))
     X, lab = make_data(rng, centers, 300)
     items = [mk(i, text=f"topicword{lab[i]} filler{i}") for i in range(300)]
     items += [mk(500 + i, text=f"random{i} chatter") for i in range(100)]
@@ -148,7 +149,7 @@ def test_centering_removes_shared_direction():
     def with_common(X):
         return unit(X + 0.8 * common).astype(np.float32)
 
-    cl = Clusterer(TopicParams(warm_items=400, warm_min=100, warm_seconds=60))
+    cl = Clusterer(TopicParams(warm_items=400, warm_min=100, warm_seconds=60, anchor_cover=0))
     X, lab = make_data(rng, centers, 300)
     items = [mk(i, text=f"topicword{lab[i]} filler{i}") for i in range(300)]
     items += [mk(500 + i, text=f"random{i} chatter") for i in range(100)]
@@ -162,3 +163,39 @@ def test_centering_removes_shared_direction():
     out = cl.add([mk(3000 + i) for i in range(80)], with_common(X2), now=1002.0)
     assert sum(c >= 0 for c in out) >= 60
     assert all(len({c for c, l in zip(out, lab2) if l == k and c >= 0}) <= 1 for k in range(4))
+
+
+def warmed_with_words(rng, subject, chatter):
+    """A big varied background, one subject whose posts share a rare word, one chatter group sharing a common word."""
+    cl = Clusterer(TopicParams(warm_items=3200, warm_min=100, warm_seconds=60, center=False))
+    bg = [mk(i, text="feel unique" if i % 4 == 0 else "unique other") for i in range(3000)]
+    items = bg + [mk(4000 + i, text="quakeword shaking") for i in range(80)]
+    items += [mk(5000 + i, text="feel unique") for i in range(80)]
+    X = np.vstack([noise(rng, 3000), make_data(rng, subject[None], 80)[0], make_data(rng, chatter[None], 80)[0]])
+    cl.add(items, X, now=1000.0)
+    return cl, cl.discover(now=1000.0)
+
+
+def test_topic_needs_shared_distinctive_words():
+    rng = np.random.default_rng(7)
+    subject, chatter = unit(rng.normal(size=(2, DIM)))
+    cl, born = warmed_with_words(rng, subject, chatter)
+    assert born == 1
+    t = cl.topics()[0]
+    assert float(t.centroid @ subject) > 0.9
+    assert cl.snapshot(now=1001.0)[0]["label"][0] == "quakeword"
+
+
+def test_join_needs_an_anchor_word_unless_very_close():
+    rng = np.random.default_rng(8)
+    subject, chatter = unit(rng.normal(size=(2, DIM)))
+    cl, _ = warmed_with_words(rng, subject, chatter)
+    X = make_data(rng, subject[None], 40)[0]
+    with_word = cl.add([mk(6000 + i, text="quakeword fresh") for i in range(40)], X, now=1002.0)
+    t = cl.topics()[0]
+    sims = X @ t.centroid
+    close = (sims >= cl.p.anchor_free_sim) & (sims >= max(t.threshold, cl.p.assign_floor))
+    without = cl.add([mk(7000 + i, text="plain words") for i in range(40)], X, now=1003.0)
+    assert sum(c >= 0 for c in with_word) >= 30
+    assert 0 < close.sum() < len(close)
+    assert [c >= 0 for c in without] == close.tolist()

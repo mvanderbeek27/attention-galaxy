@@ -2,7 +2,7 @@ from galaxy.text import tokenize
 
 
 def test_latin_unchanged():
-    assert tokenize("Hello big world, see https://x.com/a @bob.bsky.social") == ["hello", "big", "world"]
+    assert tokenize("Sunny big world, see https://x.com/a @bob.bsky.social") == ["sunny", "big", "world"]
     assert tokenize("the and you") == []
 
 
@@ -47,3 +47,18 @@ def test_hangul_stays_words():
 def test_cjk_attached_to_latin_does_not_make_long_token():
     toks = tokenize("abc日本語def")
     assert "abc" in toks and "def" in toks and "日本" in toks
+
+
+def test_wikipedia_terms_come_from_the_title_only():
+    from galaxy.schema import Item
+    from galaxy.text import item_terms
+    edit = Item("wiki:x", "wikipedia", "edit", 0.0, 0.0, "Kumamoto Castle — remove unused parameter", "en", None,
+                {"title": "Kumamoto Castle"})
+    post = Item("b:x", "bluesky", "post", 0.0, 0.0, "Kumamoto quake felt here", "en", None, {})
+    assert item_terms(edit) == {"kumamoto", "castle"}
+    assert item_terms(post) == {"kumamoto", "quake", "felt"}
+
+
+def test_script_of():
+    from galaxy.text import script_of
+    assert [script_of(w) for w in ("trump", "地震", "てる", "москва")] == ["LATIN", "CJK", "CJK", "CYRILLIC"]

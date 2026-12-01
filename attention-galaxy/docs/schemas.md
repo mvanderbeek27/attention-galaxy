@@ -75,7 +75,7 @@ The frontend dev server proxies `/ws` and `/api` to port 8765, so the frontend c
 - `pos`: 3D position, roughly within a sphere of radius 100. Similar topics are near each other.
 - `size`: time-decayed item count (half-life 30 min).
 - `rate`: items per minute over the last 60 s.
-- `label`: up to 3 keywords (top terms by c-TF-IDF over the topic's recent items, stopwords removed; CJK text contributes character bigrams). May be empty for a brand-new topic.
+- `label`: up to 3 keywords: the topic's anchor words (terms most of its items share that are much rarer in recent text of the same script; stopwords removed; CJK text contributes character bigrams; Wikipedia edits count only their title). May be empty.
 - `samples`: up to 3 recent item ids, for the detail panel to fetch text.
 - `mix`: share of recent items by source.
 - `events`: what happened since the previous `clusters` message. `born`: a new topic appeared in slot `c`. `merged`: the topic in slot `c` was absorbed into the topic in slot `into` (id `into_id`); its dots should move there, and slot `c` is then empty. `retired`: the topic in slot `c` ended (its dots should fade). Events are a hint for animation; the `clusters` list is always the full truth. On connect, `events` is empty.

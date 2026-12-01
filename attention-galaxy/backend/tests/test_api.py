@@ -46,7 +46,7 @@ class FakeSource(Connector):
 
 def test_websocket_flow():
     cfg = Config(topics=TopicParams(warm_items=120, warm_min=50, warm_seconds=30, discover_interval=2.0,
-                                    layout_interval=1.0),
+                                    layout_interval=1.0, anchor_cover=0),
                  items_interval=0.1, snapshot_interval=0.3)
     app = create_app([FakeSource()], FakeEmbedder(), mode="live", rawlog=None, cfg=cfg)
     seen = {}

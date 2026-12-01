@@ -75,6 +75,23 @@ def cohesion(t) -> float:
     return float((np.stack(t.vecs) @ t.centroid).mean())
 
 
+def print_missed(cl, top: int = 20) -> None:
+    df = Counter()
+    entries = [e for e in cl.buffer if not e.taken]
+    for e in entries:
+        df.update(e.terms)
+    n = max(len(entries), 1)
+    rows = []
+    for w, c in df.items():
+        if c >= cl.p.min_topic_size:
+            lift = (c / n) / cl.background.share(w)
+            if lift >= 1.5:
+                rows.append((c * np.log(lift), c, lift, w))
+    rows.sort(reverse=True)
+    print(f"  --- distinctive words left in the unassigned buffer ({len(entries)} items): count, lift")
+    print("   " + "  ".join(f"{w} {c} x{lift:.0f}" for _, c, lift, w in rows[:top]))
+
+
 def evaluate(hour: str, params: TopicParams, emb, texts_by_id: dict, show: int = 15) -> dict:
     items = load_hour(hour)
     if not items:
@@ -144,6 +161,7 @@ def evaluate(hour: str, params: TopicParams, emb, texts_by_id: dict, show: int =
                     sample = " | ".join(texts_by_id.get(x, "?")[:60].replace("\n", " ") for x in s["samples"][:2])
                     print(f"   {s['rate']:4.0f} {s['size']:6.0f} {cohesion(tp):.2f} "
                           f"{s['mix']['b']:.1f}/{s['mix']['w']:.1f}  {' · '.join(s['label']) or '-':38.38}  {sample}")
+    print_missed(cl)
     final = [(t.size, cohesion(t)) for t in cl.topics() if t.vecs]
     tot = sum(sz for sz, _ in final) or 1.0
     res = {
