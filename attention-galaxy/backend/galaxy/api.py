@@ -234,9 +234,9 @@ class Hub:
                 born = self.clusterer.apply_discovery(job, cands)
                 if born:  # announce new topics now, before any of their items go out
                     self.publish_clusters()
-                log.info("discovery: %d items, %d candidates, %d new topics, %d live, %.1fs",
-                         len(job.entries), len(cands), born, len(self.clusterer.topics()),
-                         time.time() - t0)
+                log.info("discovery: %d items, %d candidates (%s), %d new topics, %d live, %.1fs",
+                         len(job.entries), len(cands), dict(self.clusterer.last_outcomes), born,
+                         len(self.clusterer.topics()), time.time() - t0)
             except Exception:
                 log.exception("discovery failed")
 

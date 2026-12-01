@@ -113,6 +113,7 @@ def evaluate(hour: str, params: TopicParams, emb, texts_by_id: dict, show: int =
     births = merges = retires = 0
     stable_hits = stable_total = 0
     disc_times = []
+    outcome_totals = Counter()
     last_unassigned = float('nan')
     next_report = t_start + 300
     checkpoints = {t_start + span * f for f in (0.33, 0.66, 1.0)}
@@ -134,6 +135,7 @@ def evaluate(hour: str, params: TopicParams, emb, texts_by_id: dict, show: int =
             t0 = time.time()
             cl.discover(now=t)
             disc_times.append(time.time() - t0)
+            outcome_totals.update(cl.last_outcomes)
             next_disc = t + 1
         if t >= next_maint:
             cl.maintain(now=t)
@@ -161,6 +163,7 @@ def evaluate(hour: str, params: TopicParams, emb, texts_by_id: dict, show: int =
                     sample = " | ".join(texts_by_id.get(x, "?")[:60].replace("\n", " ") for x in s["samples"][:2])
                     print(f"   {s['rate']:4.0f} {s['size']:6.0f} {cohesion(tp):.2f} "
                           f"{s['mix']['b']:.1f}/{s['mix']['w']:.1f}  {' · '.join(s['label']) or '-':38.38}  {sample}")
+    print("  candidate outcomes:", dict(outcome_totals))
     print_missed(cl)
     final = [(t.size, cohesion(t)) for t in cl.topics() if t.vecs]
     tot = sum(sz for sz, _ in final) or 1.0

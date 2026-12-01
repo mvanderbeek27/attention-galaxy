@@ -307,6 +307,7 @@ class Clusterer:
         self._layout_t = -math.inf
         self._mean: Optional[np.ndarray] = None  # frozen embedding mean (see TopicParams.center)
         self.background = _Background()
+        self.last_outcomes: Counter = Counter()
 
     # ---- state --------------------------------------------------------------
     @property
@@ -437,9 +438,14 @@ class Clusterer:
         born = 0
         made_room = False
         floor = self._cohesion_floor(cands)
+        outcomes = self.last_outcomes = Counter()
         for cand in cands:
             members = [job.entries[i] for i in cand.idx if not job.entries[i].taken]
-            if len(members) < self.p.min_topic_size or cand.cohesion < floor:
+            if len(members) < self.p.min_topic_size:
+                outcomes["small"] += 1
+                continue
+            if cand.cohesion < floor:
+                outcomes["loose"] += 1
                 continue
             M = np.stack([e.vec for e in members])
             target, fits = self._absorber(M, [e.terms for e in members])
@@ -448,13 +454,16 @@ class Clusterer:
                     if fit:
                         target.add(e.item, e.vec, e.t, self.p.lr_min, terms=e.terms)
                         e.taken = True
+                outcomes["absorbed"] += 1
                 continue
             anchors, cover = self._anchors([e.terms for e in members])
             if self.p.anchor_cover > 0:
                 if cover < self.p.anchor_cover:
+                    outcomes["no_shared_words"] += 1
                     continue
                 members = [e for e in members if not set(anchors).isdisjoint(e.terms)]
                 if len(members) < self.p.min_topic_size:
+                    outcomes["small"] += 1
                     continue
                 cand = _candidate(np.stack([e.vec for e in members]), np.arange(len(members)), self.p)
             slot = self._free_slot(now)
@@ -462,6 +471,7 @@ class Clusterer:
                 if not made_room:
                     self._retire_smallest(now, below=len(members))
                     made_room = True
+                outcomes["no_slot"] += 1
                 continue  # members stay in the buffer for the next round
             t = _Topic(self._next_id, slot, now, cand.centroid,
                        max(cand.threshold, self.p.assign_floor))
@@ -472,6 +482,7 @@ class Clusterer:
                 e.taken = True
             self.slots[slot] = t
             self._events.append({"type": "born", "c": slot, "id": t.id})
+            outcomes["born"] += 1
             born += 1
         self.buffer = deque((e for e in self.buffer if not e.taken), maxlen=self.p.buffer_max)
         if born:
