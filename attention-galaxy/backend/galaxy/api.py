@@ -87,29 +87,38 @@ class Hub:
         self.lag_ms = 0
         self.latest_clusters: Optional[str] = None
         self.n_ingested = 0
+        self._tokens = 0.0
+        self._tokens_t: Optional[float] = None
 
     # ---- ingest -------------------------------------------------------------
     def ingest(self, item: Item) -> None:
+        if self.accept(item):
+            self.pipeline.submit(item)
+
+    def accept(self, item: Item) -> bool:
         if self.rawlog is not None:
             self.rawlog.write(item)
         self.last_ts[item.source] = item.ts_event
         if item.kind == "delete":
             self.buffer.pop(item.id, None)
-            return
+            return False
         self.n_ingested += 1
         now = time.time()
         self.rates.setdefault(item.source, deque()).append(now)
         # Spam, near-duplicates, bot floods and too-short posts never reach the embedder; the raw
         # log above still has them, so a replay re-filters with whatever rules are current.
         if self.filter.check(item, now) is not None:
-            return
+            return False
         self.buffer[item.id] = item
         self._buffer_order.append(item.id)
         while len(self._buffer_order) > self.cfg.buffer_size:
             self.buffer.pop(self._buffer_order.popleft(), None)
-        self.pipeline.submit(item)
+        return True
 
     async def _on_batch(self, items: list[Item], vecs: np.ndarray) -> None:
+        self.process_batch(items, vecs)
+
+    def process_batch(self, items: list[Item], vecs: np.ndarray) -> None:
         keep = [i for i, it in enumerate(items) if it.id in self.buffer]  # skip deleted posts
         if len(keep) != len(items):
             items = [items[i] for i in keep]
@@ -182,42 +191,46 @@ class Hub:
         A token bucket (burst = 1 s worth) lets a whole embedding batch through at once;
         only a sustained excess is randomly sampled down.
         """
-        dt = self.cfg.items_interval
-        rate = self.cfg.max_items_per_s
-        tokens = rate
-        last = time.time()
         while True:
-            await asyncio.sleep(dt)
-            now = time.time()
-            tokens = min(rate, tokens + (now - last) * rate)
-            last = now
-            if not self.pending:
-                continue
-            batch, self.pending = self.pending, []
-            if len(batch) > tokens:
-                batch = random.sample(batch, int(tokens))
-            tokens -= len(batch)
-            if not batch:
-                continue
-            self.lag_ms = statistics.median((now - it.ts_event) * 1000 for it, _ in batch)
-            if not self.clients:
-                continue
-            self._broadcast({
-                "type": "items", "t": round(now, 3),
-                "items": [{"id": it.id, "src": SRC_CODE.get(it.source, "b"), "c": c,
-                           "ts": it.ts_event, "lang": it.lang} for it, c in batch],
-            })
+            await asyncio.sleep(self.cfg.items_interval)
+            self.flush_items(time.time())
+
+    def flush_items(self, now: float) -> None:
+        rate = self.cfg.max_items_per_s
+        if self._tokens_t is None:
+            self._tokens, self._tokens_t = rate, now
+        self._tokens = min(rate, self._tokens + (now - self._tokens_t) * rate)
+        self._tokens_t = now
+        if not self.pending:
+            return
+        batch, self.pending = self.pending, []
+        if len(batch) > self._tokens:
+            batch = random.sample(batch, int(self._tokens))
+        self._tokens -= len(batch)
+        if not batch:
+            return
+        self.lag_ms = statistics.median((now - it.ts_event) * 1000 for it, _ in batch)
+        if not self.clients:
+            return
+        self._broadcast({
+            "type": "items", "t": round(now, 3),
+            "items": [{"id": it.id, "src": SRC_CODE.get(it.source, "b"), "c": c,
+                       "ts": it.ts_event, "lang": it.lang} for it, c in batch],
+        })
 
     async def snapshot_loop(self) -> None:
         while True:
             await asyncio.sleep(self.cfg.snapshot_interval)
-            try:
-                if not self.clusterer.warming:
-                    self.clusterer.maintain()
-                    self.publish_clusters()
-                self._broadcast(self.build_status())
-            except Exception:
-                log.exception("snapshot failed")
+            self.snapshot_tick()
+
+    def snapshot_tick(self) -> None:
+        try:
+            if not self.clusterer.warming:
+                self.clusterer.maintain()
+                self.publish_clusters()
+            self._broadcast(self.build_status())
+        except Exception:
+            log.exception("snapshot failed")
 
     async def discovery_loop(self) -> None:
         """Find new topics in the unassigned buffer; the clustering runs in a worker thread."""
@@ -231,14 +244,29 @@ class Hub:
                     continue
                 t0 = time.time()
                 cands = await asyncio.to_thread(run_discovery_job, job)
-                born = self.clusterer.apply_discovery(job, cands)
-                if born:  # announce new topics now, before any of their items go out
-                    self.publish_clusters()
-                log.info("discovery: %d items, %d candidates (%s), %d new topics, %d live, %.1fs",
-                         len(job.entries), len(cands), dict(self.clusterer.last_outcomes), born,
-                         len(self.clusterer.topics()), time.time() - t0)
+                self.finish_discovery(job, cands, t0)
             except Exception:
                 log.exception("discovery failed")
+
+    def discovery_tick(self) -> None:
+        try:
+            if not self.clusterer.discovery_due():
+                return
+            job = self.clusterer.prepare_discovery()
+            if job is None:
+                return
+            t0 = time.time()
+            self.finish_discovery(job, run_discovery_job(job), t0)
+        except Exception:
+            log.exception("discovery failed")
+
+    def finish_discovery(self, job, cands, t0: float) -> None:
+        born = self.clusterer.apply_discovery(job, cands)
+        if born:  # announce new topics now, before any of their items go out
+            self.publish_clusters()
+        log.info("discovery: %d items, %d candidates (%s), %d new topics, %d live, %.1fs",
+                 len(job.entries), len(cands), dict(self.clusterer.last_outcomes), born,
+                 len(self.clusterer.topics()), time.time() - t0)
 
     async def consume(self, conn: Connector) -> None:
         try:

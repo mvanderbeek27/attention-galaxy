@@ -1,6 +1,6 @@
 PY := $(CURDIR)/backend/.venv/bin/python
 
-.PHONY: api replay web test
+.PHONY: api replay web test replay-export replay-build
 
 # Live: connect to Bluesky Jetstream + Wikimedia EventStreams, serve ws://localhost:8765/ws
 api:
@@ -19,3 +19,18 @@ web:
 test:
 	cd backend && $(PY) -m pytest -q
 	cd frontend && npm run build
+
+# Static recorded replay (no backend). Export one recorded UTC hour, then build dist/ that never opens a socket.
+#   make replay-export HOUR=2026-11-30T21 [RAW=/path/to/data/raw] [KEEP_EVERY=1]
+#   make replay-build [BASE=/galaxy/]
+RAW ?= ../data/raw
+KEEP_EVERY ?= 1
+BASE ?= /
+REPLAY_FILE := frontend/replay/replay.ndjson.gz
+
+replay-export:
+	cd backend && $(PY) -m galaxy.export_replay --raw $(RAW) --hour $(HOUR) --out ../$(REPLAY_FILE) --keep-every $(KEEP_EVERY)
+
+replay-build:
+	cd frontend && VITE_BASE=$(BASE) VITE_REPLAY_URL=replay.ndjson.gz npm run build
+	cp $(REPLAY_FILE) frontend/dist/replay.ndjson.gz

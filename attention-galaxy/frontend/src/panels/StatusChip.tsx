@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { useConnState, useStatus } from '../net/hooks'
+import { useConnState, useFeed, useStatus } from '../net/hooks'
+import { ReplayControls } from './ReplayControls'
 import type { SourceStatus, StatusMessage } from '../net/types'
 
 function pad(n: number): string {
@@ -15,9 +16,10 @@ function sourceText(name: string, s: SourceStatus): string {
   return s.connected ? `${name} ${Math.round(s.rate)}/s` : `${name} offline`
 }
 
-function body(status: StatusMessage): string {
+function body(status: StatusMessage, replayLabel: string | null): string {
   const parts: string[] = []
-  if (status.mode === 'replay') parts.push(`replaying ${replayClock(status.replay_t ?? status.t)}`)
+  if (replayLabel) parts.push(replayLabel)
+  else if (status.mode === 'replay') parts.push(`replaying ${replayClock(status.replay_t ?? status.t)}`)
   else parts.push('live', `${(status.lag_ms / 1000).toFixed(1)} s behind`)
   if (status.topics !== undefined) parts.push(`${status.topics} ${status.topics === 1 ? 'topic' : 'topics'}`)
   parts.push(sourceText('Bluesky', status.sources.bluesky))
@@ -57,6 +59,7 @@ function detailLines(status: StatusMessage): string[] {
 export function StatusChip() {
   const conn = useConnState()
   const status = useStatus()
+  const feed = useFeed()
   const [open, setOpen] = useState(false)
 
   if (conn === 'closed') {
@@ -101,7 +104,7 @@ export function StatusChip() {
   return (
     <div className="chip-wrap">
       <div className={live ? 'chip chip-live' : 'chip'} role="status">
-        <span className="chip-dot" aria-hidden="true">●</span> {body(status)}
+        <span className="chip-dot" aria-hidden="true">●</span> {body(status, feed.replayLabel)}
         {lines.length > 0 && (
           <button
             className="chip-more"
@@ -114,6 +117,7 @@ export function StatusChip() {
           </button>
         )}
       </div>
+      {feed.replayLabel && <ReplayControls />}
       {open && lines.length > 0 && (
         <ul className="chip-detail">
           {lines.map((l) => (

@@ -505,3 +505,33 @@ body,
     transition: none;
   }
 }
+
+.replay-speed {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.replay-speed-btn {
+  min-width: 40px;
+  height: 28px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.replay-speed-btn:hover,
+.replay-speed-btn:focus-visible {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.replay-speed-btn[aria-pressed='true'] {
+  color: var(--text);
+  border-color: var(--text);
+}
