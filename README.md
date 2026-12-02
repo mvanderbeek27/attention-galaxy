@@ -2,6 +2,8 @@
 
 A 3D galaxy of what Bluesky and Wikipedia are talking about right now. Topics are found automatically from the posts and edits themselves, not from a fixed list.
 
+Project page and recorded demo: [maxwell-vanderbeek.me/projects/attention-galaxy](https://maxwell-vanderbeek.me/projects/attention-galaxy/)
+
 ## What it does
 
 Every Bluesky post and Wikipedia edit that gets through the filters shows up as a particle. It flies into a cluster of similar posts. Each cluster is a topic with its own colour, shape and label. Topics grow, glow and fade as people talk about them more or less. New topics appear while you watch, and topics that go quiet or overlap are retired or merged.
