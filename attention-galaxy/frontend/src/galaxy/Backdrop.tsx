@@ -7,6 +7,9 @@ import {
   Mesh,
   RepeatWrapping,
   ShaderMaterial,
+  ClampToEdgeWrapping,
+  DataTexture,
+  RGBAFormat,
   SphereGeometry,
   type Texture,
   TextureLoader,
@@ -14,6 +17,7 @@ import {
 } from 'three'
 import { BACKDROP_FRAG, BACKDROP_VERT } from './shaders'
 import { runtime } from './runtime'
+import { sharedUniforms } from './uniforms'
 
 /** `?bg=0` turns the nebula backdrop off, for slow machines or to compare. */
 export const BACKDROP_ON = new URLSearchParams(location.search).get('bg') !== '0'
@@ -21,6 +25,7 @@ export const BACKDROP_ON = new URLSearchParams(location.search).get('bg') !== '0
 // Rendered in Blender from `assets/nebula.blend` (see `assets/README.md`). The image is stored
 // bright so its 8-bit steps stay fine, and the shader scales it down to a faint haze.
 const NEBULA_URL = `${import.meta.env.BASE_URL}nebula.webp`
+const FLOW_URL = `${import.meta.env.BASE_URL}nebula-flow.png`
 const GAIN = 0.14
 const FADE_IN = 1.5 // seconds, so the haze settles in rather than popping on load
 
@@ -33,6 +38,9 @@ export function Backdrop() {
   const { mesh, fadeIn } = useMemo(() => {
     const uniforms = {
       uMap: { value: null as Texture | null },
+      uFlow: { value: null as Texture | null },
+      uTime: sharedUniforms.uTime,
+      uReduced: sharedUniforms.uReduced,
       uGain: { value: 0 },
       // The clear colour #05060a, as raw display values like every other shader here.
       uBase: { value: new Vector3(5 / 255, 6 / 255, 10 / 255) },
@@ -60,6 +68,23 @@ export function Backdrop() {
   useEffect(() => {
     const material = mesh.material as ShaderMaterial
     let live = true
+    const idleFlow = new DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1, RGBAFormat)
+    idleFlow.colorSpace = LinearSRGBColorSpace
+    idleFlow.needsUpdate = true
+    material.uniforms.uFlow.value = idleFlow
+    const flowTex = new TextureLoader().load(
+      FLOW_URL,
+      () => {
+        if (live) material.uniforms.uFlow.value = flowTex
+      },
+      undefined,
+      () => console.warn(`Backdrop: could not load ${FLOW_URL}; the nebula stays still`),
+    )
+    flowTex.colorSpace = LinearSRGBColorSpace
+    flowTex.wrapS = RepeatWrapping
+    flowTex.wrapT = ClampToEdgeWrapping
+    flowTex.generateMipmaps = false
+    flowTex.minFilter = LinearFilter
     const tex = new TextureLoader().load(
       NEBULA_URL,
       () => {
@@ -76,9 +101,12 @@ export function Backdrop() {
     tex.wrapS = RepeatWrapping // the view-direction lookup wraps across the left/right edge
     tex.generateMipmaps = false // always magnified at this size, and mips would show the seam
     tex.minFilter = LinearFilter
+    tex.wrapT = ClampToEdgeWrapping
     return () => {
       live = false
       tex.dispose()
+      flowTex.dispose()
+      idleFlow.dispose()
     }
   }, [mesh])
 
