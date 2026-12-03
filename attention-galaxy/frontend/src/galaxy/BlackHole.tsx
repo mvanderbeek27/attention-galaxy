@@ -161,6 +161,7 @@ void main() {
         vec4 s = diskSample(hit, v);
         light += through * s.rgb;
         through *= 1.0 - s.a;
+        if (through < 0.02) break;
       }
     }
     if (i == ${MARCH_STEPS - 1}) captured = r < 3.0;
@@ -224,7 +225,7 @@ export function BlackHole() {
       premultipliedAlpha: true,
     })
     const m = new Mesh(geometry, mat)
-    m.renderOrder = -0.4
+    m.renderOrder = -0.42
     m.frustumCulled = false
     m.visible = false
     return { mesh: m, material: mat, state: { goal: IDLE_DRIVE, ready: 0 } }
@@ -261,6 +262,10 @@ export function BlackHole() {
     sky.minFilter = LinearFilter
     return () => {
       live = false
+      state.ready = 0
+      mesh.visible = false
+      material.uniforms.uDisk.value = null
+      material.uniforms.uSky.value = null
       disposeDisk()
       sky.dispose()
     }

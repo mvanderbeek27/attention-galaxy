@@ -7,6 +7,7 @@ import {
   Euler,
   Float32BufferAttribute,
   BufferGeometry,
+  LinearFilter,
   LinearSRGBColorSpace,
   Matrix3,
   Matrix4,
@@ -190,7 +191,6 @@ function buildMaterial(spec: NebulaSpec): ShaderMaterial {
     fragmentShader: FRAG,
     transparent: true,
     depthWrite: false,
-    depthTest: false,
     side: DoubleSide,
     blending: CustomBlending,
     blendEquation: AddEquation,
@@ -221,11 +221,19 @@ export function DeepNebulae() {
   useEffect(() => {
     const stops = meshes.map((mesh, i) =>
       loadDataTexture('DeepNebulae', NEBULAE[i].url, (texture) => {
+        texture.generateMipmaps = false
+        texture.minFilter = LinearFilter
+        texture.needsUpdate = true
         ;(mesh.material as ShaderMaterial).uniforms.uMap.value = texture
         mesh.visible = true
       }),
     )
-    return () => stops.forEach((stop) => stop())
+    return () => {
+      stops.forEach((stop) => stop())
+      meshes.forEach((mesh) => {
+        mesh.visible = false
+      })
+    }
   }, [meshes])
 
   useEffect(
