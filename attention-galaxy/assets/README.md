@@ -264,4 +264,16 @@ TBD.
 
 ## Galaxy collisions
 
-TBD.
+A one-shot animation played at the survivor's position when two topics merge: two galaxies swing past each other, throw out tidal tails and coalesce over about 5 s (`Collisions.tsx`, event-driven from `runtime.mergeInto`). It is a 32-frame flipbook baked from a restricted N-body simulation.
+
+```
+python3 collision_sim.py
+~/.cache/galaxy-bake/bake.sh --factory-startup --python collision_scene.py
+render-on-pc render collision.blend -a -o ~/.cache/galaxy-bake/collision/frames
+python3 collision_pack.py
+```
+
+- `collision_sim.py` (numpy): two softened point-mass cores on a bound elliptical encounter, a disk of test particles around each (disk B tilted), leapfrog. Saves frames, labels and core positions to `~/.cache/galaxy-bake/collision/collision.npz`. Knobs: `PERICENTER`, `START_DISTANCE`, `ECCENTRICITY`, `TILT_B_DEGREES`, `DISK_OUTER`, `TIME_SPAN`, `PARTICLES_PER_DISK`.
+- `collision_scene.py` builds `collision.blend` (about 50 MB, git-ignored; rebuild it): one tiny-triangle mesh per frame with `hide_render` keyframed, emission through a Mix with Transparent so overlaps add, orthographic camera at a fixed tilt, Raw view transform, 256 px cells. No render happens in it, and no OSL, so it renders on the PC's GPU (about 15 s for all frames).
+- Channels: R = light from galaxy A, G = light from galaxy B, B = knots (local particle density in the view plane, plus the two cores). The shader tints R with the absorbed topic's colour, G with the survivor's, and pushes B toward white.
+- `collision_pack.py` tiles the frames into `frontend/public/collision-atlas.png` (8x4 cells of 256 px), normalises each channel over the whole sequence and quantises to 6 bits. Knobs: `PERCENTILE`, `GAMMA`. Brightness and size knobs live at the top of `Collisions.tsx`; knot threshold and speck opacity at the top of `collision_scene.py`.
