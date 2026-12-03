@@ -96,6 +96,7 @@ export class MockFeed extends Feed {
 
   constructor() {
     super()
+    this.keepHistory()
     this.buildTopics()
     this.setConn('open')
     this.runWarming()
@@ -118,6 +119,7 @@ export class MockFeed extends Feed {
   close(): void {
     for (const t of this.timers) window.clearInterval(t)
     this.timers = []
+    this.closeHistory()
   }
 
   private clock(): number {

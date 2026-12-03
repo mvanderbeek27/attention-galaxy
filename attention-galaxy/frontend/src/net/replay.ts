@@ -1,9 +1,8 @@
 import { Emitter, Feed } from './feed'
+import { MarkDetector, insertMarks, prefillAt, unpackItems, type Entry, type ItemsEntry, type TimelineMark, type TimelineSource } from './timeline'
 import type {
   ClustersMessage,
   ItemDetail,
-  ItemsMessage,
-  StatusMessage,
   Translation,
   WireCluster,
 } from './types'
@@ -37,9 +36,6 @@ interface Sample {
   tr?: Translation
 }
 
-type ItemsEntry = [number, 'i', number[]]
-type Entry = ItemsEntry | [number, 'c', ClustersMessage] | [number, 's', StatusMessage]
-
 export function replayUrl(): string | null {
   const raw = import.meta.env.VITE_REPLAY_URL as string | undefined
   if (!raw) return null
@@ -63,9 +59,14 @@ function formatLabel(hour: string): string {
   return `Recorded ${day}, ${hh}:00 UTC`
 }
 
-export class ReplayFeed extends Feed {
+export class ReplayFeed extends Feed implements TimelineSource {
+  readonly kind = 'replay'
+  readonly changed = new Emitter<void>()
   readonly speedChange = new Emitter<number>()
   speed = 1
+  private markList: TimelineMark[] = []
+  private names = new Map<number, string>()
+  private gap = false
   private samples = new Map<string, Sample>()
   private entries: Entry[] = []
   private durationMs = 0
@@ -83,6 +84,7 @@ export class ReplayFeed extends Feed {
   constructor(url: string) {
     super()
     this.url = url
+    this.timeline = this
     void this.load()
   }
 
@@ -123,6 +125,46 @@ export class ReplayFeed extends Feed {
     window.clearTimeout(this.timer)
   }
 
+  marks(): readonly TimelineMark[] {
+    return this.markList
+  }
+
+  topicName(id: number): string {
+    return this.names.get(id) ?? 'A new topic'
+  }
+
+  range(): { start: number; end: number } {
+    return { start: 0, end: this.durationMs }
+  }
+
+  position(): number {
+    return this.gap ? this.durationMs : this.pos
+  }
+
+  following(): boolean {
+    return false
+  }
+
+  seek(ms: number): void {
+    if (this.closed || this.durationMs <= 0) return
+    window.clearTimeout(this.timer)
+    this.gap = false
+    this.startAt(Math.min(Math.max(0, ms), this.durationMs - 1))
+    this.changed.emit()
+  }
+
+  goLive(): void {}
+
+  private scanMarks(): void {
+    const detector = new MarkDetector()
+    const marks: TimelineMark[] = []
+    for (const e of this.entries) {
+      if (e[1] === 'c') insertMarks(marks, detector.push(e[0], e[2]))
+    }
+    this.markList = marks
+    this.names = detector.names
+  }
+
   private async load(): Promise<void> {
     this.setConn('connecting')
     try {
@@ -138,6 +180,7 @@ export class ReplayFeed extends Feed {
       }
       this.durationMs = header.duration_ms
       this.replayLabel = formatLabel(header.hour)
+      this.scanMarks()
     } catch (err) {
       if (this.closed) return
       this.setConn('closed')
@@ -152,12 +195,12 @@ export class ReplayFeed extends Feed {
     this.failures = 0
     if (this.closed) return
     this.setConn('open')
-    this.startLoop()
+    this.changed.emit()
+    this.startAt(Math.min(PREFILL_MS, this.durationMs / 2))
   }
 
-  private startLoop(): void {
-    this.cursor = 0
-    this.pos = Math.min(PREFILL_MS, this.durationMs / 2)
+  private startAt(pos: number): void {
+    this.pos = pos
     this.base = Date.now() / 1000 - this.pos / 1000
     this.lastWall = performance.now()
     this.prefill()
@@ -166,19 +209,11 @@ export class ReplayFeed extends Feed {
 
   private prefill(): void {
     this.reset.emit()
-    const entries = this.entries
-    const items: ItemsEntry[] = []
-    let clusters: ClustersMessage | null = null
-    let status: Entry | null = null
-    while (this.cursor < entries.length && entries[this.cursor][0] <= this.pos) {
-      const e = entries[this.cursor++]
-      if (e[1] === 'i') items.push(e)
-      else if (e[1] === 'c') clusters = e[2]
-      else status = e
-    }
-    if (clusters) this.dispatch({ ...this.shiftClusters(clusters), events: [] })
-    if (status) this.emitEntry(status)
-    for (const e of items) this.emitItems(e, (this.pos - e[0]) / 1000)
+    const p = prefillAt(this.entries, this.pos, PREFILL_MS)
+    this.cursor = p.cursor
+    if (p.clusters) this.dispatch({ ...this.shiftClusters(p.clusters), events: [] })
+    if (p.status) this.dispatch({ ...p.status, t: this.base + p.status.t })
+    for (const e of p.items) this.emitItems(e, (this.pos - e[0]) / 1000)
   }
 
   private schedule(): void {
@@ -207,9 +242,11 @@ export class ReplayFeed extends Feed {
   private endLoop(): void {
     this.emitEmptyClusters()
     this.loop += 1
+    this.gap = true
     this.timer = window.setTimeout(() => {
       if (this.closed) return
-      this.startLoop()
+      this.gap = false
+      this.startAt(0)
     }, LOOP_GAP_MS)
   }
 
@@ -219,12 +256,7 @@ export class ReplayFeed extends Feed {
   }
 
   private emitItems(e: ItemsEntry, ageS = 0): void {
-    const flat = e[2]
-    const items: ItemsMessage['items'] = []
-    for (let i = 0; i + 1 < flat.length; i += 2) {
-      items.push({ id: '', src: flat[i] === 0 ? 'b' : 'w', c: flat[i + 1], ts: this.base, lang: null })
-    }
-    this.dispatch({ type: 'items', t: this.base + e[0] / 1000, items, age_s: ageS })
+    this.dispatch({ type: 'items', t: this.base + e[0] / 1000, items: unpackItems(e[2], this.base), age_s: ageS })
   }
 
   private emitEntry(e: Entry): void {
