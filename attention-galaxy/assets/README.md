@@ -177,7 +177,27 @@ every object first.
 
 ## Asteroid belt
 
-_Agent D fills this section._
+`rocks.py` builds `rocks.blend` and `frontend/public/rocks.glb` (about 48 KB): seven rock variants,
+each a squashed, randomly displaced icosphere (80 flat-shaded triangles), one named mesh per
+variant, positions and normals only, no Draco. Re-bake:
+
+```bash
+~/.cache/galaxy-bake/bake.sh --factory-startup --python attention-galaxy/assets/rocks.py
+```
+
+`src/galaxy/AsteroidBelt.tsx` loads it with `GLTFLoader` and draws about 2,000 rocks as one
+instanced draw per variant (about 160k triangles). Each instance carries its orbit angle, radius,
+height, size and tumble axis/speed as attributes, and the vertex shader does all motion from
+`uTime`: Kepler orbit (angular speed proportional to r^-1.5, `OUTER_PERIOD_SECONDS` = 420 for the
+ring radius) plus a tumble. `uReduced` freezes it at t = 0. Rocks shrink to nothing between 22
+and 60 units from the camera, so none fills the screen when the camera orbits through the ring.
+
+Knobs at the top of the file: `ROCK_COUNT`, `RING_RADIUS`, `RING_SPREAD`, `RING_HEIGHT`, the tilt
+constants, `OUTER_PERIOD_SECONDS`, the fade range, `rockSize`, and the two albedo colours and
+light weights in `FRAG`. Rocks stay dark (display values under about 0.2) so they never bloom.
+
+Gotcha: `GLTFLoader` can hand back interleaved attributes, so the geometry is repacked by hand
+rather than cloned.
 
 ## Comets and meteors
 
