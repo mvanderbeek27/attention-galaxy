@@ -55,3 +55,15 @@ export function useClusters(): ClustersMessage | null {
   }, [feed])
   return clusters
 }
+
+export function useFollowing(): boolean {
+  const feed = useFeed()
+  const timeline = feed.timeline
+  const [following, setFollowing] = useState(timeline ? timeline.following() : true)
+  useEffect(() => {
+    if (!timeline) return undefined
+    setFollowing(timeline.following())
+    return timeline.changed.on(() => setFollowing(timeline.following()))
+  }, [timeline])
+  return following
+}

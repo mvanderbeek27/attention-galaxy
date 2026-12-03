@@ -117,4 +117,13 @@ On connect, the server immediately sends the latest `clusters` and `status` mess
 2. Sample posts, keyed by a short id that the `samples` lists in `clusters` refer to: `{"<key>": {"s":"b"|"w","x":text,"l":lang,"u":url,"t":unix s,"tr":{"text","from"}?}}`. `tr` is the English translation made at export time (the same rules as `/api/translate`), so the detail panel needs no backend.
 3. Messages: `[ms,"i",[src,slot,src,slot,...]]` (src 0 Bluesky, 1 Wikipedia; only what the scene draws), `[ms,"c",<clusters>]` and `[ms,"s",<status>]`, with `t` and `born` in seconds since time 0. A cluster carries `name` as in section 3 when the export had an API key: the export names topics on its virtual clock and waits for each answer, so the names are baked into the file and the browser never calls the API. Without a key (or with `--no-names`) the file has no names and the header's `stats.names` is absent or shows 0 calls.
 
-`VITE_REPLAY_URL=replay.ndjson.gz VITE_BASE=/galaxy/ npm run build` (`make replay-build BASE=/galaxy/`) builds a static `dist/` whose `ReplayFeed` (`src/net/replay.ts`) plays the file instead of opening `/ws`: 1x or 4x, looping with topic ids offset per loop. The frontend fetches nothing else at startup.
+`VITE_REPLAY_URL=replay.ndjson.gz VITE_BASE=/galaxy/ npm run build` (`make replay-build BASE=/galaxy/`) builds a static `dist/` whose `ReplayFeed` (`src/net/replay.ts`) plays the file instead of opening `/ws`: 1x or 4x, looping with topic ids offset per loop, and seekable from the timeline (section 6). The frontend fetches nothing else at startup.
+
+## 6. Timeline (frontend only)
+
+Every feed exposes a `TimelineSource` (`src/net/timeline.ts`) that the bottom bar (`src/panels/Timeline.tsx`) draws: drag or click to seek, N/P to jump between events, arrows for 10 s (Shift: 60 s).
+
+- **Replay:** the whole file is seekable. Seeking resets the scene and refills it from the last `clusters` and `status` before that point plus the items of the 10 minutes before it, the same way playback opens. Events are found once, at load, over every `clusters` message.
+- **Live and mock:** `LiveHistory` (`src/net/history.ts`) records every message for 30 minutes in the replay entry format (items packed as `[src, slot, ...]`, unchanged `samples`/`label` arrays shared between snapshots). Seeking back stops passing new messages to the scene and plays the history at 1x from that point while recording continues; "Go live" (or End) jumps back to now. Events are found as `clusters` messages arrive.
+- **Events** (`MarkDetector`), all from `clusters` messages: `born` and `merged` from `events`; `surge` when a topic at least 2 min old reaches 8/min, half the busiest topic's rate, and twice its lowest rate of the last 3 min (once per topic per 15 min); `lead` when a new topic stays the busiest for 60 s (marked where it took the lead).
+

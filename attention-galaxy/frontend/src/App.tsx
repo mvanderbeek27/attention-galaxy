@@ -5,6 +5,7 @@ import { FeedContext, getFeed, useClusters } from './net/hooks'
 import { DetailPanel } from './panels/DetailPanel'
 import { Legend } from './panels/Legend'
 import { StatusChip } from './panels/StatusChip'
+import { Timeline } from './panels/Timeline'
 
 function hasWebGL(): boolean {
   try {
@@ -65,6 +66,7 @@ function Shell() {
       </div>
       <StatusChip />
       <Legend />
+      {WEBGL && <Timeline shifted={sel !== null} />}
       {sel && <DetailPanel sel={sel} onClose={close} onOpen={setSel} />}
     </>
   )

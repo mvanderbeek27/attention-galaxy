@@ -7,6 +7,8 @@ import type {
   StatusMessage,
   Translation,
 } from './types'
+import { LiveHistory } from './history'
+import type { TimelineSource } from './timeline'
 
 /** What happened to a topic that left the list, learned from `clusters` events. */
 export type Fate = { kind: 'merged'; intoId: number } | { kind: 'retired' }
@@ -42,6 +44,8 @@ export abstract class Feed {
   replayLabel: string | null = null
   /** Topic id -> how it ended, so the detail panel can say more than "gone". */
   readonly fates = new Map<number, Fate>()
+  timeline: TimelineSource | null = null
+  private history: LiveHistory | null = null
 
   abstract fetchItems(ids: string[]): Promise<ItemDetail[]>
   /** English translations for non-English items, on demand (the backend skips English ones). */
@@ -49,6 +53,23 @@ export abstract class Feed {
   abstract close(): void
 
   protected dispatch(msg: ServerMessage): void {
+    if (this.history && !this.history.record(msg)) return
+    this.deliver(msg)
+  }
+
+  protected keepHistory(): void {
+    this.history = new LiveHistory(
+      (msg) => this.deliver(msg),
+      () => this.reset.emit(),
+    )
+    this.timeline = this.history
+  }
+
+  protected closeHistory(): void {
+    this.history?.close()
+  }
+
+  private deliver(msg: ServerMessage): void {
     if (msg.type === 'items') this.items.emit(msg)
     else if (msg.type === 'clusters') {
       this.recordFates(msg)

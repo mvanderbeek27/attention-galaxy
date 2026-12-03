@@ -13,6 +13,7 @@ export class WsFeed extends Feed {
 
   constructor() {
     super()
+    this.keepHistory()
     this.connect()
   }
 
@@ -27,6 +28,7 @@ export class WsFeed extends Feed {
   close(): void {
     this.closed = true
     window.clearTimeout(this.timer)
+    this.closeHistory()
     this.ws?.close()
   }
 

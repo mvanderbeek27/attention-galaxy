@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import { useConnState, useFeed, useStatus } from '../net/hooks'
-import { ReplayControls } from './ReplayControls'
+import { useConnState, useFeed, useFollowing, useStatus } from '../net/hooks'
 import type { SourceStatus, StatusMessage } from '../net/types'
 
 function pad(n: number): string {
@@ -12,14 +11,20 @@ function replayClock(t: number): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+function rewoundClock(t: number): string {
+  const d = new Date(t * 1000)
+  return `${replayClock(t)}:${pad(d.getSeconds())}`
+}
+
 function sourceText(name: string, s: SourceStatus): string {
   return s.connected ? `${name} ${Math.round(s.rate)}/s` : `${name} offline`
 }
 
-function body(status: StatusMessage, replayLabel: string | null): string {
+function body(status: StatusMessage, replayLabel: string | null, rewound: boolean): string {
   const parts: string[] = []
   if (replayLabel) parts.push(replayLabel)
   else if (status.mode === 'replay') parts.push(`replaying ${replayClock(status.replay_t ?? status.t)}`)
+  else if (rewound) parts.push(`rewound to ${rewoundClock(status.t)}`)
   else parts.push('live', `${(status.lag_ms / 1000).toFixed(1)} s behind`)
   if (status.topics !== undefined) parts.push(`${status.topics} ${status.topics === 1 ? 'topic' : 'topics'}`)
   parts.push(sourceText('Bluesky', status.sources.bluesky))
@@ -61,6 +66,7 @@ export function StatusChip() {
   const conn = useConnState()
   const status = useStatus()
   const feed = useFeed()
+  const following = useFollowing()
   const [open, setOpen] = useState(false)
 
   if (conn === 'closed') {
@@ -100,12 +106,13 @@ export function StatusChip() {
       </div>
     )
   }
-  const live = status.mode === 'live'
+  const rewound = status.mode === 'live' && !following && !feed.replayLabel
+  const live = status.mode === 'live' && !rewound
   const lines = detailLines(status)
   return (
     <div className="chip-wrap">
       <div className={live ? 'chip chip-live' : 'chip'} role="status">
-        <span className="chip-dot" aria-hidden="true">●</span> {body(status, feed.replayLabel)}
+        <span className="chip-dot" aria-hidden="true">●</span> {body(status, feed.replayLabel, rewound)}
         {lines.length > 0 && (
           <button
             className="chip-more"
@@ -118,7 +125,6 @@ export function StatusChip() {
           </button>
         )}
       </div>
-      {feed.replayLabel && <ReplayControls />}
       {open && lines.length > 0 && (
         <ul className="chip-detail">
           {lines.map((l) => (
