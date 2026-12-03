@@ -18,7 +18,7 @@ uniform vec3 uGateW;
 uniform float uLag;
 uniform float uTrail;
 uniform vec3 uTopicColor[${NT}]; // TOPIC_COLORS as raw display values
-attribute vec3 aMeta;   // x spawn time (s, < 0 = empty slot), y source (0 bsky, 1 wiki), z slot (< 0 = unassigned dust)
+attribute vec3 aMeta;   // x spawn time (s, < -1e8 = empty slot), y source (0 bsky, 1 wiki), z slot (< 0 = unassigned dust)
 attribute vec3 aJitter; // topic dot: offset around the cluster. dust: x extra distance along the flight, y z scatter
 varying float vAlpha;
 varying float vSrc;
@@ -45,7 +45,7 @@ void main() {
   bool trail = uTrail > 0.0;
   bool dust = aMeta.z < -0.5;
   // Trails: topic dots only, only while flying, never with reduced motion.
-  if (aMeta.x < 0.0 || age < 0.0 || (trail && (dust || age > FLIGHT || uReduced > 0.5))) {
+  if (aMeta.x < -1e8 || age < 0.0 || (trail && (dust || age > FLIGHT || uReduced > 0.5))) {
     hide();
     return;
   }

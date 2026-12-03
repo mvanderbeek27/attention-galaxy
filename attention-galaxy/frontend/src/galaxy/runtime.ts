@@ -24,6 +24,7 @@ export function nowSec(): number {
 const SINCE_GRACE_S = 2.5
 /** After a merge the absorbed slot keeps its dots visible this long while they fly to the target. */
 const MERGE_HOLD_S = 2
+const SHOW_ALL_DOTS = -1e9
 
 export const runtime = {
   /** Eased cluster positions (what is drawn) and the latest snapshot positions. */
@@ -50,7 +51,7 @@ export const runtime = {
   /** Eased alpha that multiplies every dot and the glow of the slot. */
   slotAlpha: new Float32Array(K_MAX),
   /** Dots spawned before this time (nowSec clock) belong to a previous topic and are hidden. */
-  slotSince: new Float32Array(K_MAX).fill(-1),
+  slotSince: new Float32Array(K_MAX).fill(SHOW_ALL_DOTS),
   /** nowSec() when the topic in this slot was first seen being born; drives the one-shot ring. */
   slotBirth: new Float32Array(K_MAX).fill(-1e9),
   /** Slot this one was merged into, or -1. */
@@ -61,6 +62,10 @@ export const runtime = {
 /** World-space glow radius for a cluster of the given decayed size. */
 export function glowRadius(size: number): number {
   return Math.min(34, 7 + 1.4 * Math.sqrt(Math.max(size, 0)))
+}
+
+export function resetSnapshots(): void {
+  runtime.hasSnapshot = false
 }
 
 /** Copy a snapshot into the non-React runtime state the shaders and labels read. */
@@ -86,7 +91,7 @@ export function applyClusters(msg: ClustersMessage): void {
       runtime.curPos[i] = c.pos[0]
       runtime.curPos[i + 1] = c.pos[1]
       runtime.curPos[i + 2] = c.pos[2]
-      runtime.slotSince[s] = first ? -1 : now - SINCE_GRACE_S
+      runtime.slotSince[s] = first ? SHOW_ALL_DOTS : now - SINCE_GRACE_S
       runtime.slotAlpha[s] = first ? 1 : 0
       runtime.slotBirth[s] = first ? -1e9 : now
     }

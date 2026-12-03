@@ -15,6 +15,7 @@ const RETRY_MS = 5000
 const MAX_RETRIES = 5
 const MAX_STEP_MS = 1000
 const ID_STRIDE = 100_000
+const PREFILL_MS = 10 * 60_000
 
 class FormatError extends Error {}
 
@@ -36,7 +37,8 @@ interface Sample {
   tr?: Translation
 }
 
-type Entry = [number, 'i', number[]] | [number, 'c', ClustersMessage] | [number, 's', StatusMessage]
+type ItemsEntry = [number, 'i', number[]]
+type Entry = ItemsEntry | [number, 'c', ClustersMessage] | [number, 's', StatusMessage]
 
 export function replayUrl(): string | null {
   const raw = import.meta.env.VITE_REPLAY_URL as string | undefined
@@ -155,10 +157,28 @@ export class ReplayFeed extends Feed {
 
   private startLoop(): void {
     this.cursor = 0
-    this.pos = 0
-    this.base = Date.now() / 1000
+    this.pos = Math.min(PREFILL_MS, this.durationMs / 2)
+    this.base = Date.now() / 1000 - this.pos / 1000
     this.lastWall = performance.now()
+    this.prefill()
     this.schedule()
+  }
+
+  private prefill(): void {
+    this.reset.emit()
+    const entries = this.entries
+    const items: ItemsEntry[] = []
+    let clusters: ClustersMessage | null = null
+    let status: Entry | null = null
+    while (this.cursor < entries.length && entries[this.cursor][0] <= this.pos) {
+      const e = entries[this.cursor++]
+      if (e[1] === 'i') items.push(e)
+      else if (e[1] === 'c') clusters = e[2]
+      else status = e
+    }
+    if (clusters) this.dispatch({ ...this.shiftClusters(clusters), events: [] })
+    if (status) this.emitEntry(status)
+    for (const e of items) this.emitItems(e, (this.pos - e[0]) / 1000)
   }
 
   private schedule(): void {
@@ -198,14 +218,18 @@ export class ReplayFeed extends Feed {
     this.dispatch({ type: 'clusters', t: Date.now() / 1000, clusters: [], events: [] })
   }
 
+  private emitItems(e: ItemsEntry, ageS = 0): void {
+    const flat = e[2]
+    const items: ItemsMessage['items'] = []
+    for (let i = 0; i + 1 < flat.length; i += 2) {
+      items.push({ id: '', src: flat[i] === 0 ? 'b' : 'w', c: flat[i + 1], ts: this.base, lang: null })
+    }
+    this.dispatch({ type: 'items', t: this.base + e[0] / 1000, items, age_s: ageS })
+  }
+
   private emitEntry(e: Entry): void {
     if (e[1] === 'i') {
-      const flat = e[2]
-      const items: ItemsMessage['items'] = []
-      for (let i = 0; i + 1 < flat.length; i += 2) {
-        items.push({ id: '', src: flat[i] === 0 ? 'b' : 'w', c: flat[i + 1], ts: this.base, lang: null })
-      }
-      this.dispatch({ type: 'items', t: this.base + e[0] / 1000, items })
+      this.emitItems(e)
     } else if (e[1] === 'c') {
       this.dispatch(this.shiftClusters(e[2]))
     } else {

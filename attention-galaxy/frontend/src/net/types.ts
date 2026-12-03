@@ -15,6 +15,7 @@ export interface ItemsMessage {
   type: 'items'
   t: number
   items: WireItem[]
+  age_s?: number
 }
 
 export type TopicState = 'new' | 'live' | 'fading'

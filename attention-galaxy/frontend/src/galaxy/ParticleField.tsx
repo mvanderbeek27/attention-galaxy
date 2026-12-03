@@ -16,6 +16,7 @@ import { STAR_SPRITES } from './sprites'
 import { sharedUniforms } from './uniforms'
 
 export const CAPACITY = 50_000
+const EMPTY_SLOT = -1e9
 const JITTER_SIGMA = 6
 // Dust (unassigned items): a short hop from the gate, scattered wide.
 const DUST_DIST_MIN = 25
@@ -62,7 +63,7 @@ export function ParticleField() {
     // `position` only exists so three.js knows the vertex count; the shader ignores it.
     geometry.setAttribute('position', new BufferAttribute(new Float32Array(CAPACITY * 3), 3))
     const metaArr = new Float32Array(CAPACITY * 3)
-    for (let i = 0; i < CAPACITY; i++) metaArr[i * 3] = -1 // empty slot
+    for (let i = 0; i < CAPACITY; i++) metaArr[i * 3] = EMPTY_SLOT
     const metaAttr = new BufferAttribute(metaArr, 3)
     const jitterAttr = new BufferAttribute(new Float32Array(CAPACITY * 3), 3)
     geometry.setAttribute('aMeta', metaAttr)
@@ -88,9 +89,17 @@ export function ParticleField() {
   }, [])
 
   useEffect(() => {
+    return feed.reset.on(() => {
+      for (let i = 0; i < CAPACITY; i++) meta.array[i * 3] = EMPTY_SLOT
+      state.head = 0
+      state.pending = CAPACITY
+    })
+  }, [feed, state, meta])
+
+  useEffect(() => {
     return feed.items.on((msg) => {
       const n = msg.items.length
-      const base = nowSec()
+      const base = nowSec() - (msg.age_s ?? 0)
       for (let i = 0; i < n; i++) {
         const it = msg.items[i]
         const dust = it.c === -1
