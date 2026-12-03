@@ -41,7 +41,7 @@ interface CloudSpec {
 
 const CLOUDS: CloudSpec[] = [
   { direction: [-0.6, 0.35, -0.7], distance: 700, size: 360, cell: 0, tints: ROSE, gain: 1, dust: 0.6, turns: 1 },
-  { direction: [0.62, -0.3, -0.72], distance: 720, size: 340, cell: 2, tints: VIOLET, gain: 1, dust: 0.5, turns: -1 },
+  { direction: [0.7, -0.45, -0.55], distance: 720, size: 340, cell: 2, tints: VIOLET, gain: 1, dust: 0.5, turns: -1 },
   { direction: [0.8, 0.45, -0.4], distance: 560, size: 300, cell: 1, tints: TEAL, gain: 1, dust: 0.5, turns: 1 },
   { direction: [-0.3, 0.8, -0.5], distance: 620, size: 320, cell: 4, tints: TEAL, gain: 0.9, dust: 0.5, turns: -1 },
   { direction: [-0.85, -0.3, -0.45], distance: 760, size: 380, cell: 3, tints: SMOKE, gain: 0.9, dust: 0.9, turns: 1 },

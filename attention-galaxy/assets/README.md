@@ -230,5 +230,22 @@ Knobs are the constants at the top of `Comets.tsx` (`COMET_RADIUS`, `COMET_SECON
 
 ## Low-priority baking on the laptop
 
-_Filled in at merge time._
+On the laptop (about 1 GB of RAM free on a busy day, swap often full), every bake, build and
+headless-browser check went through one wrapper so it never competed with other work:
+
+```bash
+flock ~/.cache/galaxy-bake/heavy.lock \
+  systemd-run --user --scope --quiet --collect --expand-environment=no \
+    -p CPUWeight=idle -p IOWeight=1 -p MemoryHigh=1100M -p MemoryMax=1400M -p MemorySwapMax=0 \
+  choom -n 1000 -- chrt --idle 0 ionice -c3 nice -n 19 blender --background -t 4 <file.blend> --python <script.py>
+```
+
+- `flock` runs one heavy job at a time, so parallel work queues instead of piling up in RAM.
+- `chrt --idle` (SCHED_IDLE) only uses CPU nothing else wants; `ionice -c3` does the same for disk.
+- The scope caps memory with no swap, and `choom -n 1000` makes the kernel's OOM killer pick the
+  bake first if the whole machine runs short.
+- `--expand-environment=no` matters: without it systemd-run expands `$` in the command line, so a
+  shell snippet like `$$` arrives as `$`.
+
+Every bake command in the sections above can be prefixed this way.
 

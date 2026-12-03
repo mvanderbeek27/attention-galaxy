@@ -74,7 +74,7 @@ const FRAG = `
     float key = max(dot(n, vToCentre), 0.0);
     float rim = pow(1.0 - max(dot(n, vToCamera), 0.0), 3.0);
     vec3 albedo = mix(vec3(0.17, 0.15, 0.13), vec3(0.125, 0.118, 0.115), vShade);
-    vec3 colour = albedo * (0.14 + 0.8 * key) + vec3(0.30, 0.40, 0.55) * rim * 0.07;
+    vec3 colour = albedo * (0.1 + 0.55 * key) + vec3(0.30, 0.40, 0.55) * rim * 0.07;
     gl_FragColor = vec4(colour, 1.0);
   }
 `
