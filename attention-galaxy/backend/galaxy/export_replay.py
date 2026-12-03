@@ -8,6 +8,7 @@ for _var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUME
     os.environ.setdefault(_var, "false" if _var == "TOKENIZERS_PARALLELISM" else _THREADS)
 
 import argparse  # noqa: E402
+import asyncio  # noqa: E402
 import gzip  # noqa: E402
 import heapq  # noqa: E402
 import json  # noqa: E402
@@ -18,8 +19,9 @@ from datetime import datetime, timezone  # noqa: E402
 from pathlib import Path  # noqa: E402
 from typing import Iterator, Optional  # noqa: E402
 
-from . import api, cluster, embed, filters  # noqa: E402
+from . import api, cluster, embed, filters, namer  # noqa: E402
 from .embed import Embedder, clean_for_embedding  # noqa: E402
+from .namer import TopicNamer, namer_from_env  # noqa: E402
 from .rawlog import read_hour  # noqa: E402
 from .replay import SOURCES  # noqa: E402
 from .schema import Item  # noqa: E402
@@ -32,6 +34,7 @@ SNAPSHOT_EVERY = 10
 SAMPLE_HOLD_S = 20.0
 MAX_TEXT_CHARS = 280
 BATCH = 64
+EXPORT_NAMES_PER_HOUR = 240
 
 
 class VirtualClock:
@@ -49,12 +52,13 @@ def merged_items(raw_dir: Path, hour: str) -> Iterator[Item]:
     return heapq.merge(*streams, key=lambda it: it.ts_ingest)
 
 
-def run_pipeline(raw_dir: Path, hour: str, embedder, keep_every: int) -> "Builder":
+def run_pipeline(raw_dir: Path, hour: str, embedder, keep_every: int,
+                 topic_namer: Optional[TopicNamer] = None) -> "Builder":
     clock = VirtualClock()
-    for mod in (api, cluster, filters, embed):
+    for mod in (api, cluster, filters, embed, namer):
         mod.time = types.SimpleNamespace(time=clock.time, monotonic=clock.monotonic)
     random.seed(0)
-    hub = api.Hub(api.Config(), [], embedder, "replay", None)
+    hub = api.Hub(api.Config(), [], embedder, "replay", None, topic_namer)
     hub.pipeline.max_queue = 10**9
     builder = Builder(hub, clock, keep_every)
     hub.clients.add(builder)
@@ -158,10 +162,13 @@ class Builder:
                 if keys or held is None:
                     held = (now, keys)
                     self.held[c["id"]] = held
-            out.append({"c": c["c"], "id": c["id"], "born": _r(c["born"] - t0, 1), "state": c["state"],
-                        "pos": [_r(v, 2) for v in c["pos"]], "size": _r(c["size"], 1),
-                        "rate": _r(c["rate"], 2), "label": c["label"], "samples": held[1],
-                        "mix": {k: _r(v, 2) for k, v in c["mix"].items()}})
+            row = {"c": c["c"], "id": c["id"], "born": _r(c["born"] - t0, 1), "state": c["state"],
+                   "pos": [_r(v, 2) for v in c["pos"]], "size": _r(c["size"], 1),
+                   "rate": _r(c["rate"], 2), "label": c["label"], "samples": held[1],
+                   "mix": {k: _r(v, 2) for k, v in c["mix"].items()}}
+            if c.get("name"):
+                row["name"] = c["name"]
+            out.append(row)
         return {"type": "clusters", "t": _r(msg["t"] - t0, 1), "clusters": out, "events": msg["events"]}
 
     def status(self, msg: dict) -> dict:
@@ -195,9 +202,12 @@ def build_file(b: Builder, hour: str, translate: bool) -> tuple[list[str], dict]
     samples = b.samples
     translated = translate_samples(samples) if translate else 0
     hour_start = datetime.strptime(hour, "%Y-%m-%dT%H").replace(tzinfo=timezone.utc).timestamp()
+    stats = {**b.stats, "samples": len(samples), "translated": translated}
+    if b.hub.namer is not None:
+        ns = b.hub.namer.stats()
+        stats["names"] = {k: ns[k] for k in ("model", "calls", "input_tokens", "output_tokens")}
     header = {"v": 1, "hour": hour, "start": hour_start, "recorded_start": b.start,
-              "duration_ms": json.loads(b.body[-1])[0], "keep_every": b.keep_every,
-              "stats": {**b.stats, "samples": len(samples), "translated": translated}}
+              "duration_ms": json.loads(b.body[-1])[0], "keep_every": b.keep_every, "stats": stats}
     return [json.dumps(header, separators=(",", ":")),
             json.dumps(samples, ensure_ascii=False, separators=(",", ":"))] + b.body, header
 
@@ -209,6 +219,7 @@ def main() -> None:
     p.add_argument("--out", required=True)
     p.add_argument("--keep-every", type=int, default=1, help="keep every Nth dot (deterministic sampling)")
     p.add_argument("--no-translate", action="store_true")
+    p.add_argument("--no-names", action="store_true", help="skip Claude Haiku topic names")
     args = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("galaxy.api").setLevel(logging.WARNING)
@@ -216,7 +227,15 @@ def main() -> None:
         os.nice(int(os.environ.get("GALAXY_NICE", "10")))
     except (OSError, ValueError):
         pass
-    builder = run_pipeline(Path(args.raw), args.hour, Embedder(), max(1, args.keep_every))
+    loop = asyncio.new_event_loop()
+    topic_namer = None if args.no_names else namer_from_env(max_per_hour=EXPORT_NAMES_PER_HOUR,
+                                                            runner=loop.run_until_complete)
+    try:
+        builder = run_pipeline(Path(args.raw), args.hour, Embedder(), max(1, args.keep_every), topic_namer)
+    finally:
+        if topic_namer is not None:
+            loop.run_until_complete(topic_namer.aclose())
+        loop.close()
     out, header = build_file(builder, args.hour, not args.no_translate)
     path = Path(args.out)
     path.parent.mkdir(parents=True, exist_ok=True)

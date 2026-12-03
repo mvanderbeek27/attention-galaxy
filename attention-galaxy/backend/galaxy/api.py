@@ -20,6 +20,7 @@ from .cluster import SRC_CODE, Clusterer, TopicParams, run_discovery_job
 from .connectors.base import Connector
 from .embed import EmbedPipeline
 from .filters import ItemFilter
+from .namer import TopicNamer
 from .rawlog import RawLogWriter
 from .schema import Item
 from .translate import get_translator
@@ -70,7 +71,7 @@ class Client:
 
 class Hub:
     def __init__(self, cfg: Config, connectors: list[Connector], embedder, mode: str,
-                 rawlog: Optional[RawLogWriter]):
+                 rawlog: Optional[RawLogWriter], namer: Optional[TopicNamer] = None):
         self.cfg = cfg
         self.connectors = connectors
         self.mode = mode
@@ -89,6 +90,9 @@ class Hub:
         self.n_ingested = 0
         self._tokens = 0.0
         self._tokens_t: Optional[float] = None
+        self.namer = namer
+        if namer is not None:
+            namer.lookup = self.sample_text
 
     # ---- ingest -------------------------------------------------------------
     def ingest(self, item: Item) -> None:
@@ -163,10 +167,26 @@ class Hub:
                 st["replay_t"] = c.original_t
         return st
 
+    def sample_text(self, item_id: str) -> Optional[str]:
+        it = self.buffer.get(item_id)
+        return it.text if it is not None else None
+
     def build_clusters(self, events: Optional[list] = None) -> dict:
         now = time.time()
-        return {"type": "clusters", "t": round(now, 3), "clusters": self.clusterer.snapshot(now),
-                "events": events or []}
+        clusters = self.clusterer.snapshot(now)
+        if self.namer is not None:
+            self.name_clusters(clusters, now)
+        return {"type": "clusters", "t": round(now, 3), "clusters": clusters, "events": events or []}
+
+    def name_clusters(self, clusters: list[dict], now: float) -> None:
+        topics = {t.id: t for t in self.clusterer.topics()}
+        self.namer.observe(((c["id"], c["label"], list(topics[c["id"]].samples), c["size"],
+                             c["state"] != "fading")
+                            for c in clusters if c["id"] in topics), now)
+        for c in clusters:
+            name = self.namer.names.get(c["id"])
+            if name:
+                c["name"] = name
 
     def initial_messages(self) -> list[str]:
         msgs = []
@@ -288,9 +308,10 @@ def wants_translation(text: str, lang: Optional[str]) -> bool:
 
 
 def create_app(connectors: list[Connector], embedder, mode: str = "live",
-               rawlog: Optional[RawLogWriter] = None, cfg: Optional[Config] = None) -> FastAPI:
+               rawlog: Optional[RawLogWriter] = None, cfg: Optional[Config] = None,
+               namer: Optional[TopicNamer] = None) -> FastAPI:
     cfg = cfg or Config()
-    hub = Hub(cfg, connectors, embedder, mode, rawlog)
+    hub = Hub(cfg, connectors, embedder, mode, rawlog, namer)
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -300,6 +321,8 @@ def create_app(connectors: list[Connector], embedder, mode: str = "live",
                  asyncio.create_task(hub.discovery_loop())]
         if rawlog is not None:
             tasks.append(asyncio.create_task(rawlog.run()))
+        if namer is not None:
+            tasks.append(asyncio.create_task(namer.run()))
         tasks += [asyncio.create_task(hub.consume(c)) for c in connectors]
         try:
             yield
@@ -313,7 +336,9 @@ def create_app(connectors: list[Connector], embedder, mode: str = "live",
 
     @app.get("/api/health")
     async def health():
-        return {"ok": True}
+        if hub.namer is None:
+            return {"ok": True}
+        return {"ok": True, "namer": hub.namer.stats()}
 
     @app.get("/api/items")
     async def get_items(ids: str = Query("")):
