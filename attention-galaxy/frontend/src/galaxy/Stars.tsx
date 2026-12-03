@@ -35,6 +35,7 @@ export function Stars() {
     })
     const p = new Points(geometry, material)
     p.frustumCulled = false
+    p.renderOrder = -0.45
     return p
   }, [])
 

@@ -249,3 +249,102 @@ flock ~/.cache/galaxy-bake/heavy.lock \
 
 Every bake command in the sections above can be prefixed this way.
 
+
+## 3D nebulae (octahedral impostors)
+
+Three path-traced volumes (a bipolar hourglass with a bright ring waist, a filamentary
+supernova-remnant shell, a group of dark pillars with glowing rims) baked as octahedral
+impostors: 64 orthographic views each, so `DeepNebulae.tsx` can blend the views nearest the
+camera's direction and the nebula really turns as you orbit, for one quad each.
+
+Rebake:
+
+```bash
+~/.cache/galaxy-bake/bake.sh --factory-startup --python assets/nebula3d_scene.py
+render-on-pc render assets/nebula3d.blend -a -o ~/.cache/galaxy-bake/nebula3d/frames
+~/.cache/galaxy-bake/bake.sh --background --factory-startup --python assets/nebula3d_pack.py
+```
+
+The first builds and saves `nebula3d.blend` without rendering; frame `n * 64 + k + 1` is view `k`
+of nebula `n` (keyframed camera and `hide_render`, constant interpolation). The render takes about
+3 minutes on the RX 6700 XT. The pack step writes `frontend/public/nebula3d-{0,1,2}.webp`
+(2048 x 2048, about 0.7 MB in all).
+
+- View layout: an 8 x 8 grid of 256 px cells; cell `(i, j)` looks from `octDecode((i + 0.5) / 8, (j + 0.5) / 8)`
+  at the centre. Decode: `e = 2uv - 1`, `z = 1 - |ex| - |ey|`, fold when `z < 0`, direction `(ex, z, ey)`
+  with +Y up. Cell `(i, j)` sits at uv `[i/8, (i+1)/8] x [j/8, (j+1)/8]`, row 0 at the bottom.
+- Up-vector rule: view up is +Y projected perpendicular to the view direction (-Z when within
+  0.999 of the Y axis), right is `up x direction`. The shader uses the same rule, and projects the
+  camera-facing quad onto each blended view's own basis, so camera roll needs no extra handling.
+- Channels: R = emission, G = dust opacity (1 - transmittance), B = emission times warm/cool mix
+  (the shader divides B by R). Emission and dust come from one Cycles pass (RGBA, film transparent,
+  emission colour `(1, warmth, 0)`); the pack step premultiplies and normalises R to the
+  99.7th percentile.
+- Knobs: `SAMPLES`, `GRID`, `CELL`, `ORTHO_SCALE` and the shape functions in `nebula3d_scene.py`;
+  `EMISSION_GAIN`, `DUST_STRENGTH`, `NEBULAE` (direction, distance, size, tilt, tints) and
+  `SPIN_SECONDS` in `DeepNebulae.tsx`. The blend is the three-view triangle of standard octahedral
+  impostors (3 texture fetches per pixel); the camera's direction to the nebula centre picks the
+  views, so moving, not just turning, changes the shape.
+
+<!-- section break -->
+
+## Black hole
+
+`frontend/src/galaxy/BlackHole.tsx` is a Schwarzschild black hole far out in the upper right of the
+home view (centre `(420, 245, -690)`, Schwarzschild radius 10 world units). It is not a sprite: one
+camera-facing quad runs a ray march per pixel (up to 72 steps) that bends each view ray with the
+photon-orbit acceleration `-1.5 h² r / |r|⁵` (units of the Schwarzschild radius). Where a ray crosses
+the disk plane between 3 and 12 radii it picks up disk light; rays that fall inside radius 1 are the
+shadow; rays that escape look up the nebula backdrop (`nebula.webp`, same mapping and gain as
+`Backdrop.tsx`) and a hashed star field in their bent direction. So the far side of the disk arches
+over the shadow, a thin second image sits under it, and the photon ring shows up on its own.
+
+The disk light is Doppler-beamed and gravitationally redshifted (`shift³`: the approaching side is
+brighter and whiter, the receding side dull and red), turns at the Kepler rate (`r^-1.5`, two
+cross-faded phases like the nebula flow, `CYCLE` 7 s), and is driven by the **dust rate**: Bluesky plus
+Wikipedia items per second times `unassigned_share`, the posts that joined no topic. More noise, a
+brighter and faster disk (`FULL_DRIVE_DUST_RATE`, eased over 3 s). Colours stay pale gold-white and
+rust, away from the Wikipedia amber.
+
+Blending is premultiplied: the shadow and the lensed sky replace what is behind out to an impact
+parameter of about 4.5 radii and fade to the real scene by 11, so the wisps and clouds around it are
+not cut off. It writes no depth; the stars draw first (`renderOrder` -0.45) so the shadow covers the
+ones behind it. Reduced motion stops the disk.
+
+### `blackhole.blend` → `frontend/public/accretion-disk.png`
+
+`blackhole_disk.py` builds the disk as a Principled Volume in a cylinder: 4D noise on (cos φ', sin φ',
+z) with `W = ln r`, where φ' winds with `ln r` (`SPIRAL`), so the clumps stretch into a spiral of streaks and
+are seamless all the way round. It flares with radius and has a point light at the centre for
+self-shadowing. Rendered top-down, orthographic, film transparent, 1024² at 384 samples with
+Cycles on the gaming PC (about 2 minutes):
+
+```bash
+~/.cache/galaxy-bake/bake.sh --factory-startup --python attention-galaxy/assets/blackhole_disk.py
+render-on-pc render attention-galaxy/assets/blackhole.blend -f 1 -o ~/.cache/galaxy-bake/blackhole/frames
+python3 attention-galaxy/assets/blackhole_pack.py ~/.cache/galaxy-bake/blackhole/frames/frame_0001.png attention-galaxy/frontend/public/accretion-disk.png
+```
+
+The pack step reads the 16-bit render with OpenImageIO (PIL drops RGBA to 8 bits) and unwraps it to
+polar coordinates, 1024 (angle) × 128 (radius 3 to 12). Channels: R = emission divided by its ring's
+mean (structure only; the shader applies the radial heat profile itself, so the outer disk doesn't band),
+G = opacity from the render's alpha, B = the ring means (unused, kept for tuning). It has no mipmaps:
+it is sampled inside the ray loop, where texture derivatives are meaningless.
+
+<!-- section break -->
+
+## Galaxy collisions
+
+A one-shot animation played at the survivor's position when two topics merge: two galaxies swing past each other, throw out tidal tails and coalesce over about 5 s (`Collisions.tsx`, event-driven from `runtime.mergeInto`). It is a 32-frame flipbook baked from a restricted N-body simulation.
+
+```
+python3 collision_sim.py
+~/.cache/galaxy-bake/bake.sh --factory-startup --python collision_scene.py
+render-on-pc render collision.blend -a -o ~/.cache/galaxy-bake/collision/frames
+python3 collision_pack.py
+```
+
+- `collision_sim.py` (numpy): two softened point-mass cores on a bound elliptical encounter, a disk of test particles around each (disk B tilted), leapfrog. Saves frames, labels and core positions to `~/.cache/galaxy-bake/collision/collision.npz`. Knobs: `PERICENTER`, `START_DISTANCE`, `ECCENTRICITY`, `TILT_B_DEGREES`, `DISK_OUTER`, `TIME_SPAN`, `PARTICLES_PER_DISK`.
+- `collision_scene.py` builds `collision.blend` (about 50 MB, git-ignored; rebuild it): one tiny-triangle mesh per frame with `hide_render` keyframed, emission through a Mix with Transparent so overlaps add, orthographic camera at a fixed tilt, Raw view transform, 256 px cells. No render happens in it, and no OSL, so it renders on the PC's GPU (about 15 s for all frames).
+- Channels: R = light from galaxy A, G = light from galaxy B, B = knots (local particle density in the view plane, plus the two cores). The shader tints R with the absorbed topic's colour, G with the survivor's, and pushes B toward white.
+- `collision_pack.py` tiles the frames into `frontend/public/collision-atlas.png` (8x4 cells of 256 px), normalises each channel over the whole sequence and quantises to 6 bits. Knobs: `PERCENTILE`, `GAMMA`. Brightness and size knobs live at the top of `Collisions.tsx`; knot threshold and speck opacity at the top of `collision_scene.py`.
