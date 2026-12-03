@@ -33,6 +33,13 @@ const VOCAB = [
   'погода', 'مباراة', 'انتخابات', 'cricket', 'wicket', 'satellite', 'launch', 'orbit',
   'recipe', 'coffee', 'tennis', 'wimbledon', 'museum', 'novel', 'poetry', 'volcano',
 ]
+const NAMES = [
+  'US airport weather reports', 'Plane-spotting alerts', 'Japan earthquake updates', 'Senate budget vote',
+  'Champions League transfers', 'New album announcements', 'Bitcoin price chatter', 'Ukraine ceasefire talks',
+  'Anime season premieres', 'Gaza donation appeals', 'Automated weather station posts', 'Rust compiler release',
+  'Storm and flood warnings', 'Oscars trailer reactions', 'Coffee recipe sharing', 'Tennis match results',
+]
+const NAMED_SHARE = 0.75
 const FILLER = ['just', 'now', 'wow', 'really', 'today', 'again', 'new', 'big', 'update', 'so']
 const LANGS = ['en', 'en', 'en', 'ja', 'de', 'es', 'fr', 'pt', 'ru', 'ar']
 
@@ -46,6 +53,8 @@ interface Topic {
   /** Keywords the topic's items use; shown as the label once `labelAt` has passed. */
   words: string[]
   labelAt: number
+  name: string | null
+  nameAt: number
   recent: string[]
   size: number
   buckets: Uint16Array // items per second over the last 60 s
@@ -129,6 +138,8 @@ export class MockFeed extends Feed {
       weight,
       words: [pick(VOCAB), pick(VOCAB), pick(VOCAB)],
       labelAt: ageSec > 10 ? 0 : bornSec + 3.5, // a brand-new topic has no keywords yet
+      name: Math.random() < NAMED_SHARE ? pick(NAMES) : null,
+      nameAt: ageSec > 10 ? 0 : bornSec + 6,
       recent: [],
       size: ageSec > 10 ? 500 * weight : 4,
       buckets: new Uint16Array(60),
@@ -352,6 +363,7 @@ export class MockFeed extends Feed {
         size: Math.round(t.size * 10) / 10,
         rate,
         label: sec >= t.labelAt ? t.words : [],
+        ...(t.name && sec >= t.nameAt ? { name: t.name } : {}),
         samples: [...t.recent],
         mix: { b: t.mixB, w: 1 - t.mixB },
       }
