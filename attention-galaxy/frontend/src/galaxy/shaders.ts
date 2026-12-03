@@ -294,7 +294,7 @@ void main() {
   float cycle = uTime / CYCLE_SECONDS;
   float phaseA = fract(cycle);
   float phaseB = fract(cycle + 0.5);
-  float weightA = abs(1.0 - 2.0 * phaseA);
+  float weightA = 1.0 - abs(1.0 - 2.0 * phaseA);
   vec3 a = texture2D(uMap, uv + reach * (phaseA - 0.5)).rgb;
   vec3 b = texture2D(uMap, uv + reach * (phaseB - 0.5)).rgb;
   gl_FragColor = vec4(uBase + mix(b, a, weightA) * uGain, 1.0);
