@@ -428,7 +428,14 @@ body,
   animation: panel-in 0.2s var(--ease) both;
 }
 
-/* Detail panel: age, and the "merged / ended" state */
+/* Detail panel: keywords under a Haiku-written name, age, and the "merged / ended" state */
+.detail-keywords {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
 .detail-age {
   margin: 4px 0 0;
   font-size: 13px;

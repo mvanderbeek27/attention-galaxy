@@ -3,7 +3,7 @@ import { useClusters } from '../net/hooks'
 import { frameDue } from './FrameLimiter'
 import { SLOT_GATE_B, SLOT_GATE_W, runtime } from './runtime'
 import { topByRate } from './spike'
-import { topicColor } from './topicStyle'
+import { topicColor, topicTitle } from './topicStyle'
 
 const LABEL_COUNT = 7
 const LABEL_PAD = 4
@@ -50,12 +50,12 @@ export function Labels() {
           // The id is in the key so a reused slot gets a fresh label element.
           key: `c-${c.c}-${c.id}`,
           slot: c.c,
-          text: c.label.length > 0 ? c.label.join(' · ') : 'New topic',
+          text: topicTitle(c),
           className: 'cluster-label',
           color: topicColor(c.c),
           // Von Restorff: one small tag marks the newcomer among otherwise identical
           // labels; it disappears by itself after 60 s (state flips to live). [[von-restorff-effect]]
-          isNew: c.state === 'new' && c.label.length > 0,
+          isNew: c.state === 'new' && (c.label.length > 0 || !!c.name),
         })
       }
     }

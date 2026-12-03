@@ -8,6 +8,8 @@ Project page and recorded demo: [maxwell-vanderbeek.me/projects/attention-galaxy
 
 Every Bluesky post and Wikipedia edit that gets through the filters shows up as a particle. It flies into a cluster of similar posts. Each cluster is a topic with its own colour, shape and label. Topics grow, glow and fade as people talk about them more or less. New topics appear while you watch, and topics that go quiet or overlap are retired or merged.
 
+Topics get a short readable name written by Claude Haiku (for example "Plane-spotting alerts" instead of `icao · flt · flightaware`) when an Anthropic API key is set; without one they keep their keyword labels.
+
 Click a topic to open a panel with its label, posts per minute, the Bluesky and Wikipedia mix, and three sample posts. Posts in other languages can be translated to English on demand. A status chip shows the connection state and how much of the stream is being embedded.
 
 ## How it works
@@ -33,8 +35,9 @@ Pipeline, all in `attention-galaxy/backend/galaxy/`:
 2. `filters.py` removes duplicates (MinHash), spam, bot floods and very short posts.
 3. `embed.py` turns text into vectors on the CPU. The default is the model2vec model `potion-multilingual-128M`. A MiniLM ONNX model is available with `GALAXY_EMBEDDER=minilm`. The queue is bounded and drops the oldest items, so a spike thins the stream instead of lagging.
 4. `cluster.py` assigns items to topics and discovers new ones.
-5. `api.py` serves a WebSocket (`/ws`) with item deltas and topic snapshots, plus `/api/items`, `/api/translate` and `/api/health`. The message contract is in `attention-galaxy/docs/schemas.md`.
-6. The frontend (`frontend/src/net/`, `frontend/src/galaxy/`) draws it with react-three-fiber, with bloom, a Blender-baked nebula backdrop and sprites.
+5. `namer.py` asks Claude Haiku (`claude-haiku-5-5`) for a 2-5 word name when a topic is born and again when its keywords change, off the hot path, at most once per topic per 5 minutes and 60 calls an hour; fading topics are skipped. Calls, tokens and estimated cost are logged and shown in `/api/health`.
+6. `api.py` serves a WebSocket (`/ws`) with item deltas and topic snapshots, plus `/api/items`, `/api/translate` and `/api/health`. The message contract is in `attention-galaxy/docs/schemas.md`.
+7. The frontend (`frontend/src/net/`, `frontend/src/galaxy/`) draws it with react-three-fiber, with bloom, a Blender-baked nebula backdrop and sprites.
 
 Topic discovery in plain terms:
 
@@ -52,7 +55,7 @@ Live and replay modes:
 
 ## Stack
 
-- Backend: Python 3.14, FastAPI, uvicorn, websockets, httpx, model2vec, fastembed, scikit-learn (PCA, HDBSCAN), numpy, zstandard, CTranslate2 (on-demand translation).
+- Backend: Python 3.14, FastAPI, uvicorn, websockets, httpx, model2vec, fastembed, scikit-learn (PCA, HDBSCAN), numpy, zstandard, CTranslate2 (on-demand translation), anthropic SDK (topic names).
 - Frontend: TypeScript, React 19, three.js, react-three-fiber, drei, postprocessing, Vite, oxlint.
 - Assets: nebula and sprites baked in Blender (`attention-galaxy/assets/`).
 
@@ -99,6 +102,8 @@ Environment variables (all optional):
 - `GALAXY_THREADS`: cap on BLAS and OpenMP threads, default 2.
 - `GALAXY_NICE`: process priority, default 10.
 - `GALAXY_RAW`: raw log directory for `bench.translate_bench`.
+- `ANTHROPIC_API_KEY` (or an `ant auth login` profile): turns on Claude Haiku topic names, live and in `make replay-export` (which bakes the names into the replay file; `--no-names` skips them).
+- `GALAXY_NAMER`: `0` turns topic names off. `GALAXY_NAMER_MODEL` picks the model (default `claude-haiku-5-5`), `GALAXY_NAMER_PER_HOUR` the hourly call cap (default 60; 240 for an export).
 
 The backend is deliberately light on CPU (2 threads, niced, 30 fps render cap), because it was built on a laptop that also runs the browser.
 
@@ -110,7 +115,7 @@ make test                       # pytest for the backend, then the frontend type
 (cd backend && .venv/bin/python -m pytest -q)   # backend only
 ```
 
-The backend suite has 78 tests (connectors, filters, text, embedder, clustering, API, replay export, translation).
+The backend suite has 95 tests (connectors, filters, text, embedder, clustering, API, replay export, translation, topic names). None of them call the Claude API.
 
 Benchmarks run on recorded data, from `attention-galaxy/backend`:
 

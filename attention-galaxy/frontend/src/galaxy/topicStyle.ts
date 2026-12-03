@@ -1,3 +1,5 @@
+import type { WireCluster } from '../net/types'
+
 /**
  * How topics are told apart: each slot gets a colour, a galaxy shape and an angle.
  *
@@ -9,6 +11,12 @@
  */
 export const TOPIC_COLORS = ['#ff6b61', '#e6dc5a', '#6fdc6a', '#3fd6d0', '#7f86ff', '#f06adb'] as const
 export const SHAPE_COUNT = 4 // spiral, elliptical, barred spiral, edge-on (cells of galaxy-sprites.png)
+
+export const topicKeywords = (c: Pick<WireCluster, 'label'>): string => c.label.join(' · ')
+
+export function topicTitle(c: Pick<WireCluster, 'label' | 'name'>): string {
+  return c.name || topicKeywords(c) || 'New topic'
+}
 
 export const topicColor = (slot: number): string => TOPIC_COLORS[slot % TOPIC_COLORS.length]
 /** How much of the spin each shape shows: face-on turns fully, an ellipse barely, edge-on not at all. */
