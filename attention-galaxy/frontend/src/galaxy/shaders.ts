@@ -276,13 +276,27 @@ void main() {
 
 export const BACKDROP_FRAG = /* glsl */ `
 uniform sampler2D uMap;
+uniform sampler2D uFlow;
 uniform float uGain;
 uniform vec3 uBase;
+uniform float uTime;
+uniform float uReduced;
 varying vec3 vDir;
 const float PI = 3.141592653589793;
+const float CYCLE_SECONDS = 40.0;
+const vec2 FLOW_REACH = vec2(0.014, 0.028);
 void main() {
   vec3 d = normalize(vDir);
   vec2 uv = vec2(atan(d.z, d.x) / (2.0 * PI) + 0.5, asin(clamp(d.y, -1.0, 1.0)) / PI + 0.5);
-  gl_FragColor = vec4(uBase + texture2D(uMap, uv).rgb * uGain, 1.0);
+  vec2 flow = texture2D(uFlow, uv).rg * 2.0 - 1.0;
+  float poleFade = 1.0 - smoothstep(0.6, 0.95, abs(d.y));
+  vec2 reach = flow * FLOW_REACH * poleFade * (1.0 - uReduced);
+  float cycle = uTime / CYCLE_SECONDS;
+  float phaseA = fract(cycle);
+  float phaseB = fract(cycle + 0.5);
+  float weightA = abs(1.0 - 2.0 * phaseA);
+  vec3 a = texture2D(uMap, uv + reach * (phaseA - 0.5)).rgb;
+  vec3 b = texture2D(uMap, uv + reach * (phaseB - 0.5)).rgb;
+  gl_FragColor = vec4(uBase + mix(b, a, weightA) * uGain, 1.0);
 }
 `

@@ -58,7 +58,32 @@ node's `bytecode` and `bytecode_hash` by hand.
 
 ## Sky motion: nebula flow map and near layers
 
-_Agent A fills this section._
+The nebula drifts and two depth layers sit in front of it.
+
+**Bake** (`assets/bake_sky.py`, run against `nebula.blend`; it renders the nebula at 1024×512, 12 samples, then
+derives both outputs with numpy):
+
+```bash
+~/.cache/galaxy-bake/bake.sh attention-galaxy/assets/nebula.blend --python attention-galaxy/assets/bake_sky.py
+```
+
+- `frontend/public/nebula-flow.png` (512×256, ~70 KB, lossless data texture): RG is flow in -1..1 mapped to 0..1,
+  equirectangular like the nebula. It is the curl of the blurred density (divergence-free, follows the contours)
+  plus a constant drift along +u, faded toward the poles. Knobs at the top of the script: `DRIFT`,
+  `CURL_WEIGHT`, `BLUR_FLOW`.
+- `frontend/public/wisps.webp` (1024×512, ~36 KB): thin filaments, the high-pass of the same render. Knobs:
+  `BLUR_WISP`, `WISP_GAIN`, `WISP_CUTOFF`, `WISP_CEILING`. Stored bright; the app scales it by `WISP_GAIN` in `NearSky.tsx`.
+
+**Flow in the shader** (`BACKDROP_FRAG`): classic two-phase advection, two lookups offset by `flow * (phase - 0.5)`,
+phases half a cycle apart, crossfaded by a triangle weight. `CYCLE_SECONDS` (40) sets the loop and `FLOW_REACH`
+the displacement (about 5° of sky at full flow). The distortion fades out above latitude ~37° to the poles.
+With `uReduced` set there is no advection. Re-baking changes the look of the drift only; keep the flow texture
+horizontally periodic (the FFT blur makes it so).
+
+**`NearSky.tsx`** (gated by `?scenery=0`): wisps on a world-fixed sphere (radius 1250, additive, no depth), drifting
+one turn per 15 minutes, which gives parallax against the camera-locked haze; and 400 dust specks in a 180-600 shell with a
+sine drift (loops), size attenuation, and a fade under ~110 units from the camera. `?bg=0` turns off only the
+backdrop (and its flow). A missing texture logs one warning and that layer is skipped.
 
 ## Galaxy spin and source gate bodies
 
