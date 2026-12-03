@@ -252,7 +252,39 @@ Every bake command in the sections above can be prefixed this way.
 
 ## 3D nebulae (octahedral impostors)
 
-TBD.
+Three path-traced volumes (a bipolar hourglass with a bright ring waist, a filamentary
+supernova-remnant shell, a group of dark pillars with glowing rims) baked as octahedral
+impostors: 64 orthographic views each, so `DeepNebulae.tsx` can blend the views nearest the
+camera's direction and the nebula really turns as you orbit, for one quad each.
+
+Rebake:
+
+```bash
+~/.cache/galaxy-bake/bake.sh --factory-startup --python assets/nebula3d_scene.py
+render-on-pc render assets/nebula3d.blend -a -o ~/.cache/galaxy-bake/nebula3d/frames
+~/.cache/galaxy-bake/bake.sh --background --factory-startup --python assets/nebula3d_pack.py
+```
+
+The first builds and saves `nebula3d.blend` without rendering; frame `n * 64 + k + 1` is view `k`
+of nebula `n` (keyframed camera and `hide_render`, constant interpolation). The render takes about
+3 minutes on the RX 6700 XT. The pack step writes `frontend/public/nebula3d-{0,1,2}.webp`
+(2048 x 2048, about 0.7 MB in all).
+
+- View layout: an 8 x 8 grid of 256 px cells; cell `(i, j)` looks from `octDecode((i + 0.5) / 8, (j + 0.5) / 8)`
+  at the centre. Decode: `e = 2uv - 1`, `z = 1 - |ex| - |ey|`, fold when `z < 0`, direction `(ex, z, ey)`
+  with +Y up. Cell `(i, j)` sits at uv `[i/8, (i+1)/8] x [j/8, (j+1)/8]`, row 0 at the bottom.
+- Up-vector rule: view up is +Y projected perpendicular to the view direction (-Z when within
+  0.999 of the Y axis), right is `up x direction`. The shader uses the same rule, and projects the
+  camera-facing quad onto each blended view's own basis, so camera roll needs no extra handling.
+- Channels: R = emission, G = dust opacity (1 - transmittance), B = emission times warm/cool mix
+  (the shader divides B by R). Emission and dust come from one Cycles pass (RGBA, film transparent,
+  emission colour `(1, warmth, 0)`); the pack step premultiplies and normalises R to the
+  99.7th percentile.
+- Knobs: `SAMPLES`, `GRID`, `CELL`, `ORTHO_SCALE` and the shape functions in `nebula3d_scene.py`;
+  `EMISSION_GAIN`, `DUST_STRENGTH`, `NEBULAE` (direction, distance, size, tilt, tints) and
+  `SPIN_SECONDS` in `DeepNebulae.tsx`. The blend is the three-view triangle of standard octahedral
+  impostors (3 texture fetches per pixel); the camera's direction to the nebula centre picks the
+  views, so moving, not just turning, changes the shape.
 
 <!-- section break -->
 
