@@ -24,9 +24,9 @@ export const BACKDROP_ON = new URLSearchParams(location.search).get('bg') !== '0
 
 // Rendered in Blender from `assets/nebula.blend` (see `assets/README.md`). The image is stored
 // bright so its 8-bit steps stay fine, and the shader scales it down to a faint haze.
-const NEBULA_URL = `${import.meta.env.BASE_URL}nebula.webp`
+export const NEBULA_URL = `${import.meta.env.BASE_URL}nebula.webp`
 const FLOW_URL = `${import.meta.env.BASE_URL}nebula-flow.png`
-const GAIN = 0.14
+export const GAIN = 0.14
 const FADE_IN = 1.5 // seconds, so the haze settles in rather than popping on load
 
 /**
