@@ -10,7 +10,7 @@ import { Marker } from './Marker'
 import { ParticleField } from './ParticleField'
 import { SceneRig } from './SceneRig'
 import { Stars } from './Stars'
-import { GATE_BLUESKY, GATE_WIKIPEDIA, applyClusters, runtime } from './runtime'
+import { GATE_BLUESKY, GATE_WIKIPEDIA, applyClusters, resetSnapshots, runtime } from './runtime'
 
 function useReducedMotion(): void {
   useEffect(() => {
@@ -38,7 +38,12 @@ export function GalaxyScene({
   // Apply snapshots straight from the feed so the scene never waits for a React render.
   useEffect(() => {
     if (feed.lastClusters) applyClusters(feed.lastClusters)
-    return feed.clusters.on(applyClusters)
+    const offReset = feed.reset.on(resetSnapshots)
+    const offClusters = feed.clusters.on(applyClusters)
+    return () => {
+      offReset()
+      offClusters()
+    }
   }, [feed])
 
   return (

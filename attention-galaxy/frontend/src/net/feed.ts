@@ -33,6 +33,7 @@ export abstract class Feed {
   readonly clusters = new Emitter<ClustersMessage>()
   readonly status = new Emitter<StatusMessage>()
   readonly conn = new Emitter<ConnState>()
+  readonly reset = new Emitter<void>()
 
   /** Latest values, so late subscribers (React effects) can read them at once. */
   lastClusters: ClustersMessage | null = null

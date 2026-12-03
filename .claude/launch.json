@@ -21,6 +21,15 @@
         "dev"
       ],
       "port": 5173
+    },
+    {
+      "name": "galaxy-replay-preview",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd attention-galaxy/frontend && VITE_BASE=/galaxy/ npx vite preview --port 4173 --strictPort"
+      ],
+      "port": 4173
     }
   ]
 }
