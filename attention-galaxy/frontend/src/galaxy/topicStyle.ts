@@ -11,6 +11,8 @@ export const TOPIC_COLORS = ['#ff6b61', '#e6dc5a', '#6fdc6a', '#3fd6d0', '#7f86f
 export const SHAPE_COUNT = 4 // spiral, elliptical, barred spiral, edge-on (cells of galaxy-sprites.png)
 
 export const topicColor = (slot: number): string => TOPIC_COLORS[slot % TOPIC_COLORS.length]
+/** How much of the spin each shape shows: face-on turns fully, an ellipse barely, edge-on not at all. */
+export const SHAPE_SPIN = [1, 0.15, 1, 0] as const
 export const topicShape = (slot: number): number => slot % SHAPE_COUNT
 /** Golden-angle steps, so neighbouring slots never sit at similar angles. */
 export const topicAngle = (slot: number): number => (slot * 2.399963) % (2 * Math.PI)
