@@ -36,6 +36,8 @@ const FULL_DRIVE_DUST_RATE = 15
 const STALE_AFTER_MS = 6000
 const DRIVE_EASE_S = 3
 const FADE_IN_S = 2.5
+const NEAR_HIDE = 450
+const NEAR_SHOW = 650
 
 const VERT = `
 uniform vec3 uCenter;
@@ -127,6 +129,8 @@ vec4 diskSample(vec3 hit, vec3 travel) {
 }
 
 void main() {
+  float near = smoothstep(${NEAR_HIDE.toFixed(1)}, ${NEAR_SHOW.toFixed(1)}, distance(cameraPosition, uCenter));
+  if (near < 0.01) discard;
   vec3 ro = toLocal(cameraPosition - uCenter) / uRs;
   vec3 rd = normalize(toLocal(vWorld - cameraPosition));
   float b = dot(ro, rd);
@@ -166,7 +170,7 @@ void main() {
   float keep = captured ? 0.0 : through * (1.0 - cover);
   vec3 rgb = light + (captured ? 0.0 : through * cover) * behind;
   float alpha = 1.0 - keep;
-  gl_FragColor = vec4(rgb, alpha) * uFade;
+  gl_FragColor = vec4(rgb, alpha) * uFade * near;
 }
 `
 
@@ -229,7 +233,6 @@ export function BlackHole() {
   useEffect(() => {
     const markReady = () => {
       state.ready += 1
-      if (state.ready === 2) mesh.visible = true
     }
     const disposeDisk = loadDataTexture('BlackHole', DISK_URL, (texture) => {
       texture.wrapS = RepeatWrapping
@@ -281,8 +284,9 @@ export function BlackHole() {
     }
   }, [feed, state])
 
-  useFrame((_, delta) => {
-    if (!mesh.visible) return
+  useFrame(({ camera }, delta) => {
+    if (state.ready < 2) return
+    mesh.visible = camera.position.distanceTo(CENTER) > NEAR_HIDE
     const dt = Math.min(delta, 0.1)
     const drive = material.uniforms.uDrive
     drive.value += (state.goal - drive.value) * (1 - Math.exp(-dt / DRIVE_EASE_S))
