@@ -223,3 +223,62 @@ def test_check_is_fast():
         f.check(it, now=it.ts_ingest)
     per = (time.process_time() - t) / len(items)
     assert per < 0.002  # generous for a loaded machine; typical is ~0.3 ms
+
+
+def test_nsfw_text_and_links():
+    f = ItemFilter()
+    leaked = (
+        "My screen time is up 200% since I found this streaming platform.\n\nNo ads. No popups. "
+        "Just clean HD streaming that works on every device.\n\nYou're welcome:\nhttps://pornlevels.com/top/best-milf-videos"
+    )
+    nsfw = [
+        leaked,
+        "Found a streaming site with zero ads, no signup, instant HD playback: streamhub.example/top/best-milf-videos",
+        "New set is up for subscribers tonight, link in bio #nsfw #lewd",
+        "Watch my free show now 👉 camsoda.com/someone",
+        "エロ動画まとめはこちら",
+    ]
+    for i, t in enumerate(nsfw):
+        assert f.check(post(t, did=f"did:plc:n{i}"), now=T0) == "nsfw", t
+    linked = Item(
+        id="bsky:at://did:plc:card/app.bsky.feed.post/r1", source="bluesky", kind="post",
+        ts_event=T0, ts_ingest=T0, text="Totally normal streaming site with great engineering behind it",
+        meta={"links": ["https://www.xvideos.example/video/1"]},
+    )
+    assert f.check(linked, now=T0) == "nsfw"
+    assert f.check(wiki("Pornhub — /* History */ copyedit"), now=T0) == "nsfw"
+
+
+def test_nsfw_conservative():
+    f = ItemFilter()
+    kept = [
+        "Essex and Sussex county councils both voted against the new housing targets today",
+        "The analysis of the new budget shows a shortfall of around two billion dollars",
+        "Order number CR XXXX is a placeholder until the parts arrive from the supplier",
+        "Graduated summa cum laude from the university after four very long years of study",
+        "Reading about Jerome Powell and the latest Federal Reserve rate decision this week",
+    ]
+    for i, t in enumerate(kept):
+        assert f.check(post(t, did=f"did:plc:k{i}"), now=T0) is None, t
+
+
+def test_nsfw_link_words_need_boundaries_and_bad_meta_is_ignored():
+    f = ItemFilter()
+    kept = [
+        "New rules for the county council are in this story https://www.nytimes.com/2026/sexy-new-law",
+        "Milford town meeting tonight about the school budget: milford.gov/meetings/2026",
+    ]
+    for i, t in enumerate(kept):
+        assert f.check(post(t, did=f"did:plc:b{i}"), now=T0) is None, t
+    for i, meta in enumerate([None, {"links": "https://xvideos.example"}, {"links": [None, 3]}]):
+        it = post(LONG + f" variant number {i} with more words", did=f"did:plc:m{i}")
+        it.meta = meta
+        assert f.check(it, now=T0) != "nsfw"
+
+
+def test_bare_link_scan_is_fast_on_long_dotted_text():
+    f = ItemFilter()
+    t0 = time.perf_counter()
+    f.check(wiki("a." * 20000), now=T0)
+    f.check(wiki("a-" * 20000 + "/"), now=T0)
+    assert time.perf_counter() - t0 < 0.5

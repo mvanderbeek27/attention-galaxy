@@ -89,3 +89,14 @@ def test_wiki_filters():
 def test_wikidata_commons_excluded():
     assert parse_event(wiki_event(wiki="wikidatawiki", server_name="www.wikidata.org")) is None
     assert parse_event(wiki_event(wiki="commonswiki", server_name="commons.wikimedia.org")) is None
+
+
+def test_links_from_facets_and_card():
+    rec = {
+        "text": "look at this",
+        "facets": [{"features": [{"$type": "app.bsky.richtext.facet#link", "uri": "https://a.example/x"},
+                                 {"$type": "app.bsky.richtext.facet#tag", "tag": "news"}]}],
+        "embed": {"external": {"uri": "https://b.example/y", "title": "Big News"}},
+    }
+    assert parse_message(commit(rec)).meta == {"links": ["https://a.example/x", "https://b.example/y"]}
+    assert parse_message(commit({"text": "no links here at all"})).meta == {}

@@ -30,7 +30,7 @@ One normalized event from any source.
 | `text` | string | What gets embedded. Bluesky: `record.text`, plus `embed.external.title` and image `alt` texts if present, joined with `\n`. Wikipedia: `title`, plus ` — ` + `comment` if the comment is non-empty. Empty for deletes. |
 | `lang` | string or null | Bluesky: first of `record.langs`. Wikipedia: the wiki's language code from `server_name` (`en.wikipedia.org` → `en`), null for wikidata/commons. |
 | `url` | string or null | Bluesky: `https://bsky.app/profile/{did}/post/{rkey}`. Wikipedia: `meta.uri`. |
-| `meta` | object | Source extras. Wikipedia: `wiki`, `title`, `bot`. Bluesky: nothing in M1. |
+| `meta` | object | Source extras. Wikipedia: `wiki`, `title`, `bot`. Bluesky: `links`, the post's link URIs from facets and link cards, only when it has any. |
 
 ### Filtering rules (M1)
 - **Bluesky:** subscribe with `wantedCollections=app.bsky.feed.post`. Keep commits with `operation` `create` (`kind: "post"`) and `delete` (`kind: "delete"`). Drop posts whose `record.labels.values[].val` contains any of `porn`, `sexual`, `nudity`, `graphic-media`, `gore`. Drop posts with empty text after building it.
@@ -54,7 +54,7 @@ The frontend dev server proxies `/ws` and `/api` to port 8765, so the frontend c
 - `src`: `"b"` Bluesky, `"w"` Wikipedia (short to save bandwidth).
 - `c`: the topic's slot, an integer `0..K_MAX-1` (K_MAX = 64), or **`-1` = unassigned**: the item fits no current topic (yet). Unassigned items are real items and are sent like any other; the view draws them as faint dust.
 - Capped at 150 items/s in total; above that the server sends a random sample, and the `status` message reports the true rates.
-- Deletes, and items removed as spam, duplicates or bot floods, are not sent.
+- Deletes, and items removed as spam, duplicates, bot floods or adult content, are not sent.
 
 ### `clusters`: topic snapshot, every 2 s
 ```json
@@ -88,7 +88,7 @@ The frontend dev server proxies `/ws` and `/api` to port 8765, so the frontend c
  "sources": {"bluesky": {"connected": true, "rate": 47.8, "last_ts": 1764512345.9},
              "wikipedia": {"connected": true, "rate": 9.1, "last_ts": 1764512345.2}},
  "lag_ms": 850, "embed_queue": 12, "embed_share": 1.0, "warming": false, "warm_progress": 1.0,
- "topics": 37, "unassigned_share": 0.31, "removed_share": {"duplicate": 0.06, "spam": 0.01, "bot": 0.02, "short": 0.09}}
+ "topics": 37, "unassigned_share": 0.31, "removed_share": {"duplicate": 0.06, "spam": 0.01, "bot": 0.02, "short": 0.09, "nsfw": 0.01}}
 ```
 - `mode`: `"live"` or `"replay"`. In replay, `t` is the replayed time.
 - `rate`: kept items per second over the last 10 s, after filtering.
@@ -98,7 +98,7 @@ The frontend dev server proxies `/ws` and `/api` to port 8765, so the frontend c
 - `replay_t` (replay mode only): the recorded time of the item currently being replayed. `t` stays wall-clock time.
 - `topics`: number of live topics.
 - `unassigned_share`: share of embedded items over the last 60 s that joined no topic.
-- `removed_share`: share of kept items over the last 60 s removed before embedding, by reason (`duplicate`: near-copy of a recent item; `spam`: spam patterns; `bot`: one account posting too much too fast; `short`: too little text to place by meaning, such as "lol" or "yes!").
+- `removed_share`: share of kept items over the last 60 s removed before embedding, by reason (`duplicate`: near-copy of a recent item; `spam`: spam patterns; `bot`: one account posting too much too fast; `short`: too little text to place by meaning, such as "lol" or "yes!"; `nsfw`: adult content the author didn't self-label, found by explicit words in the text or adult sites in its links).
 - `warming`: `true` until the clusterer has seen enough items to form its first topics (about 60 s). While warming, the server sends only `status` messages (with `"warming": true` and `"warm_progress": 0.0..1.0`), no `items` or `clusters`.
 
 On connect, the server immediately sends the latest `clusters` and `status` messages so a new client doesn't wait 2 s for something to draw.

@@ -74,7 +74,7 @@ export interface StatusMessage {
   /** Share of embedded items over the last 60 s that joined no topic. */
   unassigned_share?: number
   /** Share of kept items over the last 60 s removed before embedding, by reason. */
-  removed_share?: Partial<Record<'duplicate' | 'spam' | 'bot' | 'short', number>>
+  removed_share?: Partial<Record<'duplicate' | 'spam' | 'bot' | 'short' | 'nsfw', number>>
 }
 
 export type ServerMessage = ItemsMessage | ClustersMessage | StatusMessage

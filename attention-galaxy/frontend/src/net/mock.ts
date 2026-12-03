@@ -397,7 +397,7 @@ export class MockFeed extends Feed {
       warm_progress: progress,
       topics: this.live().length,
       unassigned_share: warming ? 1 : UNASSIGNED_SHARE + rand(-0.04, 0.04),
-      removed_share: { duplicate: 0.06, spam: 0.01, bot: 0.02, short: 0.09 },
+      removed_share: { duplicate: 0.06, spam: 0.01, bot: 0.02, short: 0.09, nsfw: 0.01 },
     }
   }
 }

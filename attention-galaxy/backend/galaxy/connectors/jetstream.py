@@ -15,6 +15,7 @@ log = logging.getLogger("galaxy.jetstream")
 
 HOSTS = ["jetstream.us-east.bsky.network", "jetstream.us-west.bsky.network"]
 COLLECTION = "app.bsky.feed.post"
+MAX_LINKS = 10
 BAD_LABELS = {"porn", "sexual", "nudity", "graphic-media", "gore"}
 
 
@@ -42,6 +43,22 @@ def _collect_embed(embed: Any, parts: list[str], depth: int = 0) -> None:
         parts.append(embed["alt"])
     if isinstance(embed.get("media"), dict):  # app.bsky.embed.recordWithMedia
         _collect_embed(embed["media"], parts, depth + 1)
+
+
+def collect_links(record: dict) -> list[str]:
+    links: list[str] = []
+    for facet in record.get("facets") or []:
+        if not isinstance(facet, dict):
+            continue
+        for feature in facet.get("features") or []:
+            if isinstance(feature, dict) and isinstance(feature.get("uri"), str):
+                links.append(feature["uri"])
+    embed = record.get("embed")
+    for holder in (embed, embed.get("media") if isinstance(embed, dict) else None):
+        ext = holder.get("external") if isinstance(holder, dict) else None
+        if isinstance(ext, dict) and isinstance(ext.get("uri"), str):
+            links.append(ext["uri"])
+    return list(dict.fromkeys(links))[:MAX_LINKS]
 
 
 def build_text(record: dict) -> str:
@@ -79,7 +96,8 @@ def parse_message(msg: dict, ts_ingest: Optional[float] = None) -> Optional[Item
         return None
     langs = record.get("langs")
     lang = langs[0] if isinstance(langs, list) and langs and isinstance(langs[0], str) else None
-    return Item(iid, "bluesky", "post", ts_event, ts_ingest, text, lang, url, {})
+    links = collect_links(record)
+    return Item(iid, "bluesky", "post", ts_event, ts_ingest, text, lang, url, {"links": links} if links else {})
 
 
 class JetstreamConnector(Connector):

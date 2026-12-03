@@ -1,6 +1,6 @@
 """ItemFilter: drops noise before embedding (duplicates, spam, bot floods, too-short posts).
 
-Reasons returned by `check`: "duplicate", "spam", "bot", "short". Every structure is bounded:
+Reasons returned by `check`: "duplicate", "spam", "bot", "short", "nsfw". Every structure is bounded:
 the duplicate index holds at most `dup_max_entries` posts for `dup_ttl_s` seconds, the per-account
 rate tracker only keeps accounts seen in the last `bot_window_s` seconds (capped at `bot_max_accounts`),
 blocked accounts expire after `bot_block_s`, and the removed-share counters are per-second buckets.
@@ -8,6 +8,7 @@ blocked accounts expire after `bot_block_s`, and the removed-share counters are 
 from __future__ import annotations
 
 import hashlib
+import itertools
 import re
 import time
 from collections import OrderedDict, deque
@@ -18,7 +19,7 @@ import numpy as np
 from .schema import Item
 from .text import count_cjk_chars, tokenize
 
-REASONS = ("duplicate", "spam", "bot", "short")
+REASONS = ("duplicate", "spam", "bot", "short", "nsfw")
 
 _URL_RE = re.compile(r"https?://\S+|www\.\S+")
 _MENTION_RE = re.compile(r"@[\w.\-]+")
@@ -34,6 +35,23 @@ _PROMO_RE = re.compile(
     r"|free (?:crypto|bitcoin|btc|usdt|eth|nft)s?\b",
     re.IGNORECASE,
 )
+
+_ADULT_TEXT_RE = re.compile(
+    r"(?<!\w)(?:porn\w*|xxx|nsfw|milfs?|hentai|nudes|onlyfans|fansly|sexting|camgirls?|cam ?girls?"
+    r"|blowjobs?|handjobs?|creampies?|gangbangs?|deepthroat\w*|cumshots?|horny|pussy|boobs|titties"
+    r"|anal sex|sex ?tapes?|sex ?cams?|dick ?pics?|lewds?|rule ?34)(?!\w)"
+    r"|エロ(?!ー)|セフレ",
+    re.IGNORECASE,
+)
+_ADULT_LINK_RE = re.compile(
+    r"porn|hentai|nsfw|onlyfans|fansly|xvideos|xhamster|chaturbate|stripchat|camsoda|livejasmin"
+    r"|brazzers|redtube|spankbang|rule34|sexcams?|sextapes?"
+    r"|(?<![a-z])(?:xxx|milfs?|nudes?)(?![a-z])",
+    re.IGNORECASE,
+)
+_BARE_LINK_RE = re.compile(r"(?<![\w.-])[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/\S*", re.IGNORECASE)
+_NSFW_SCAN_CHARS = 3000
+_MAX_META_LINKS = 10
 
 _P = (1 << 31) - 1  # prime modulus for the MinHash permutations; products stay below 2**62
 _SHINGLE = 5
@@ -123,7 +141,7 @@ class ItemFilter:
         self._blocked: dict[str, float] = {}  # did -> blocked until
         self._sweep_n = 0
 
-        # removed-share counters: per-second buckets [second, checked, dup, spam, bot, short]
+        # removed-share counters: per-second buckets [second, checked, one count per reason]
         self._stats: deque[list[int]] = deque()
 
     # ---- public -------------------------------------------------------------
@@ -142,11 +160,11 @@ class ItemFilter:
         window_s = min(window_s, self.history_s)
         cutoff = now - window_s
         total = 0
-        counts = [0, 0, 0, 0]
+        counts = [0] * len(REASONS)
         for b in self._stats:
             if b[0] > cutoff and b[0] <= now:
                 total += b[1]
-                for i in range(4):
+                for i in range(len(REASONS)):
                     counts[i] += b[2 + i]
         return {r: (counts[i] / total if total else 0.0) for i, r in enumerate(REASONS)}
 
@@ -158,7 +176,7 @@ class ItemFilter:
             if st and sec < st[-1][0]:  # clock went backwards (replay): fold into the newest bucket
                 sec = st[-1][0]
             else:
-                st.append([sec, 0, 0, 0, 0, 0])
+                st.append([sec, 0] + [0] * len(REASONS))
         while st[0][0] <= sec - self.history_s:
             st.popleft()
         b = st[-1]
@@ -171,6 +189,8 @@ class ItemFilter:
         bluesky = item.source == "bluesky"
         if bluesky and self._is_bot(item.id, now):
             return "bot"
+        if self._is_nsfw(text, item.meta):
+            return "nsfw"
         if bluesky and self._is_spam(text):  # before "short": a bare link is spam, not just short
             return "spam"
         if self._is_short(text, bluesky):
@@ -257,6 +277,16 @@ class ItemFilter:
         if len(_EMOJI_RE.findall(text)) >= self.spam_max_emoji:
             return True
         return False
+
+    # nsfw
+    def _is_nsfw(self, text: str, meta) -> bool:
+        text = text[:_NSFW_SCAN_CHARS]
+        if _ADULT_TEXT_RE.search(text):
+            return True
+        links = meta.get("links") if isinstance(meta, dict) else None
+        meta_links = [x for x in links[:_MAX_META_LINKS] if isinstance(x, str)] if isinstance(links, list) else []
+        found = itertools.chain(_URL_RE.findall(text), _BARE_LINK_RE.findall(text), meta_links)
+        return any(_ADULT_LINK_RE.search(link) for link in found)
 
     # duplicate
     def _is_duplicate(self, text: str, now: float) -> bool:
