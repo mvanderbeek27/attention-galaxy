@@ -62,7 +62,48 @@ _Agent A fills this section._
 
 ## Galaxy spin and source gate bodies
 
-_Agent B fills this section._
+**Galaxy atlas, third channel.** `galaxy_sprite.osl` (source of the `galaxy_sprite.osl` text block in
+`sprites.blend`) now writes B = dust lanes next to R = body and G = core; R and G are byte-identical
+to before. Spirals and barred spirals have lanes on the inner edge of the arms (bar edges too);
+the elliptical and edge-on cells have none (the edge-on lane is already baked into R). Re-bake with:
+
+```bash
+~/.cache/galaxy-bake/bake.sh attention-galaxy/assets/sprites.blend --python attention-galaxy/assets/galaxy_dust.py
+```
+
+The script follows the OSL workaround above: it compiles the file with `update_internal_script` and
+sets `bytecode` and `bytecode_hash` on the four galaxy materials by hand (the "Python script error in
+CYCLES.update_script_node" line it prints is the failed oslquery update and is harmless).
+
+**Spin** (`ClusterGlows.tsx`, `topicStyle.ts`, `GLOW_*` in `shaders.ts`). Each slot integrates its own
+angle on the CPU (`theta += 2*pi*speed*dt`, wrapped to one turn), so speed changes never jump the picture.
+Speed eases (4 s) toward a goal set from the snapshot: one turn per 210 s at rest up to one per 40 s for
+the busiest topic, scaled by the topic's `rate` relative to the busiest and by how busy that one is
+(`BUSY_RATE`). `SHAPE_SPIN` scales it per shape: spiral and barred 1, elliptical 0.15, edge-on 0. The
+shader adds `theta` to the fixed per-slot angle (`aSpin` attribute). The core layer (G) turns by
+`theta + 0.45*sin(theta)`, so it leads and lags the arms but can never wind up. B darkens R by up to 60%
+and G by 40%. Reduced motion writes 0 to `aSpin`, so the fixed angle stays.
+
+**Source gate bodies** (`GateBodies.tsx`, `GATE_*` shaders, `public/gate-bodies.png`). A 1024x512 flipbook:
+16 frames (4x4 cells of 128 px, row-major from top-left) of a pulsar in the left four columns and an
+accretion disk in the right four. R = steady body, G = driven emission (jets and beam / disk swirl), B =
+glare (the disk's has a diamond hint). Frame N flows into N+1 and frame 15 into 0. The shader tints it
+(Bluesky `#4aa3ff`, Wikipedia `#f5b041`), cross-fades neighbouring frames (pulsar loop 5 s, disk 9 s),
+and scales G, B and overall alpha with an eased drive (0.1 stalled to 1 busy) taken from the status
+message's `sources.*.rate` (items/s; full drive at 20/s Bluesky, 4/s Wikipedia). No status for 6 s or
+`connected: false` reads as stalled. Quad size is 17 world units so it sits inside the 26-unit rings.
+Reduced motion holds frame 0.
+
+```bash
+~/.cache/galaxy-bake/bake.sh --factory-startup --python attention-galaxy/assets/gate_bodies.py
+python3 attention-galaxy/assets/gate_pack.py attention-galaxy/frontend/public/gate-bodies.png
+```
+
+`gate_bodies.py` builds `gate-bodies.blend` from `gate_body.osl` (the shader derives the cell, frame
+and kind from the position on one plane) and renders it Raw. `gate_pack.py` drops the PNG to 6 bits per
+channel (about 190 KB down to 123 KB); skip it if size doesn't matter. Knobs: `CORE_LEAD`, `SHAPE_SPIN`,
+the speed constants at the top of `ClusterGlows.tsx`, `BODY_WORLD_SIZE` and the full-drive rates in
+`GateBodies.tsx`.
 
 ## Gas clouds and galactic disk
 
