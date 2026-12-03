@@ -9,6 +9,9 @@ import { GasClouds } from './GasClouds'
 import { AsteroidBelt } from './AsteroidBelt'
 import { GateBodies } from './GateBodies'
 import { Comets } from './Comets'
+import { BlackHole } from './BlackHole'
+import { DeepNebulae } from './DeepNebulae'
+import { Collisions } from './Collisions'
 import { BACKDROP_ON, Backdrop } from './Backdrop'
 import { ClusterGlows } from './ClusterGlows'
 import { EFFECTS_ON, Effects } from './Effects'
@@ -74,6 +77,10 @@ export function GalaxyScene({
 
       {SCENERY_ON && <GasClouds />}
 
+      {SCENERY_ON && <DeepNebulae />}
+
+      {SCENERY_ON && <BlackHole />}
+
       {SCENERY_ON && <AsteroidBelt />}
       <Stars />
       <ParticleField />
@@ -81,6 +88,8 @@ export function GalaxyScene({
       <GateBodies />
 
       <Comets />
+
+      <Collisions />
       <Marker mode="gateRound" color="#4aa3ff" fixed={GATE_BLUESKY} size={26} />
       <Marker mode="gateDiamond" color="#f5b041" fixed={GATE_WIKIPEDIA} size={26} />
       <Marker mode="spike" color="#ffffff" />

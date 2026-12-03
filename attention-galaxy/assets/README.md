@@ -249,3 +249,19 @@ flock ~/.cache/galaxy-bake/heavy.lock \
 
 Every bake command in the sections above can be prefixed this way.
 
+
+## 3D nebulae (octahedral impostors)
+
+TBD.
+
+<!-- section break -->
+
+## Black hole
+
+TBD.
+
+<!-- section break -->
+
+## Galaxy collisions
+
+TBD.
