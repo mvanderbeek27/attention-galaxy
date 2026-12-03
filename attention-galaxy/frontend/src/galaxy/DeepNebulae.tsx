@@ -50,7 +50,7 @@ const NEBULAE: NebulaSpec[] = [
     size: 380,
     tilt: [0.5, 0.4, 0.2],
     tints: [TEAL[0], ROSE[1]],
-    gain: 1,
+    gain: 0.7,
     dust: 0.6,
   },
   {
