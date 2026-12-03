@@ -55,3 +55,28 @@ script in Blender's text editor, press the script node's update button to recomp
 Claude connector's background Blender that button can't run, because the connector's Python
 environment can't load `oslquery`; compile with `cycles.osl.update_internal_script` and set the
 node's `bytecode` and `bytecode_hash` by hand.
+
+## Sky motion: nebula flow map and near layers
+
+_Agent A fills this section._
+
+## Galaxy spin and source gate bodies
+
+_Agent B fills this section._
+
+## Gas clouds and galactic disk
+
+_Agent C fills this section._
+
+## Asteroid belt
+
+_Agent D fills this section._
+
+## Comets and meteors
+
+_Agent E fills this section._
+
+## Low-priority baking on the laptop
+
+_Filled in at merge time._
+
