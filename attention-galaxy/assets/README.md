@@ -74,7 +74,32 @@ _Agent D fills this section._
 
 ## Comets and meteors
 
-_Agent E fills this section._
+`comet_atlas.py` → `frontend/public/comet-atlas.png` (512×64, two 256×64 cells, ~5 KB). Left cell: a
+comet (bright head, straight narrow ion tail, broader curved fainter dust tail). Right cell: a
+meteor (thin streak with a hot head). Both put the head at 88% of the cell width, tail to the
+left. Data texture like the sprites: R = brightness, G = head core (pushed toward white), saved
+Raw with no dither and loaded with no sRGB decode. The script computes the pixels itself and
+needs no render, so it runs in a second:
+
+```bash
+~/.cache/galaxy-bake/bake.sh --factory-startup --python attention-galaxy/assets/comet_atlas.py
+```
+
+The shapes are the functions `comet` and `meteor` in the script (tail widths, decay, the dust
+tail's `bend`). Keep the dust tail inside the cell's rows so mipmaps don't bleed.
+
+`src/galaxy/Comets.tsx` owns a pool of 8 camera-facing quads in one draw call (3 comets, 5
+meteors); the shader walks each along a quadratic path from `uTime`, so the CPU only writes a pool
+slot when an event happens. Events are never random:
+
+- A comet launches when `runtime.slotBirth[slot]` changes (about 450 units out on the camera's
+  side, 55 to 80 degrees off the view axis, curved path, 2.2 s ease-out, topic colour, fades out
+  on arrival so the birth ring takes over). At most 3 in flight; extra births are skipped.
+- While `runtime.spiking >= 0`, one faint white-ish meteor skims past that topic every 2 to 4 s.
+- Reduced motion: nothing launches. `?scenery=0` / `?bg=0` turn it off.
+
+Knobs are the constants at the top of `Comets.tsx` (`COMET_RADIUS`, `COMET_SECONDS`,
+`COMET_LENGTH`, `METEOR_LENGTH`, the two intensities).
 
 ## Low-priority baking on the laptop
 
