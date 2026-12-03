@@ -31,6 +31,7 @@ export interface WireCluster {
   size: number
   rate: number
   label: string[]
+  name?: string
   samples: string[]
   mix: { b: number; w: number }
 }

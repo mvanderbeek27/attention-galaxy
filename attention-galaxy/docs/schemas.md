@@ -61,7 +61,7 @@ The frontend dev server proxies `/ws` and `/api` to port 8765, so the frontend c
 {"type": "clusters", "t": 1764512346.0,
  "clusters": [{"c": 12, "id": 873, "born": 1764511000.0, "state": "live",
                "pos": [x, y, z], "size": 431.2, "rate": 3.4,
-               "label": ["earthquake", "japan", "tsunami"], "samples": ["bsky:at://...", "wiki:enwiki:..."],
+               "label": ["earthquake", "japan", "tsunami"], "name": "Japan earthquake and tsunami", "samples": ["bsky:at://...", "wiki:enwiki:..."],
                "mix": {"b": 0.8, "w": 0.2}}],
  "events": [{"type": "born", "c": 30, "id": 912},
             {"type": "merged", "c": 7, "id": 455, "into": 12, "into_id": 873},
@@ -76,6 +76,7 @@ The frontend dev server proxies `/ws` and `/api` to port 8765, so the frontend c
 - `size`: time-decayed item count (half-life 30 min).
 - `rate`: items per minute over the last 60 s.
 - `label`: up to 3 keywords: the topic's anchor words (terms most of its items share that are much rarer in recent text of the same script; stopwords removed; CJK text contributes character bigrams; Wikipedia edits count only their title). May be empty.
+- `name` (optional): a short English name for the topic (2-5 words, no emoji or quotes) written by Claude Haiku from the label and up to 8 recent posts. Present only once the topic has been named; absent when naming is off (no API key, `GALAXY_NAMER=0`) or failed. Clients show it instead of the joined `label` when present and fall back to `label` otherwise. A topic is named when it is born and renamed only when its label changes a lot (fewer than half of the words shared), at most once per topic per 5 minutes and 60 calls an hour; a fading topic keeps its name but is not (re)named.
 - `samples`: up to 3 recent item ids, for the detail panel to fetch text.
 - `mix`: share of recent items by source.
 - `events`: what happened since the previous `clusters` message. `born`: a new topic appeared in slot `c`. `merged`: the topic in slot `c` was absorbed into the topic in slot `into` (id `into_id`); its dots should move there, and slot `c` is then empty. `retired`: the topic in slot `c` ended (its dots should fade). Events are a hint for animation; the `clusters` list is always the full truth. On connect, `events` is empty.
@@ -106,7 +107,7 @@ On connect, the server immediately sends the latest `clusters` and `status` mess
 
 - `GET /api/items?ids=a,b,c` → `{"items": [{"id", "source", "text", "lang", "url", "ts_event"}]}` for ids still in the server's recent-items buffer (last 20,000). Missing ids are omitted.
 - `GET /api/translate?ids=a,b,c` → `{"translations": {"<id>": {"text": "<English>", "from": "<lang or null>"}}}` for up to 3 ids (duplicates dropped). Only items that were translated appear: English items, untagged mostly-ASCII text, languages without a cached model and unchanged output are left out. A translator error returns HTTP 503 (retry later), never an empty 200. On demand only (the detail panel's samples): it runs opus-mt models on the CPU, ~0.1 CPU-s per post, so translating every incoming post would cost more than a core. The first request in a language takes ~1 s while its model loads.
-- `GET /api/health` → `{"ok": true}`.
+- `GET /api/health` → `{"ok": true}`, plus `"namer": {"model", "state", "calls", "failures", "input_tokens", "output_tokens", "cost_usd", "named", "waiting"}` when topic naming is set up. `state` is `"on"`, `"paused"` (backing off after an error) or `"off: <reason>"`; `cost_usd` is the running estimate since the server started.
 
 ## 5. Static replay file (no backend)
 
@@ -114,6 +115,6 @@ On connect, the server immediately sends the latest `clusters` and `status` mess
 
 1. Header: `{"v":1,"hour","start","recorded_start","duration_ms","keep_every","stats"}`.
 2. Sample posts, keyed by a short id that the `samples` lists in `clusters` refer to: `{"<key>": {"s":"b"|"w","x":text,"l":lang,"u":url,"t":unix s,"tr":{"text","from"}?}}`. `tr` is the English translation made at export time (the same rules as `/api/translate`), so the detail panel needs no backend.
-3. Messages: `[ms,"i",[src,slot,src,slot,...]]` (src 0 Bluesky, 1 Wikipedia; only what the scene draws), `[ms,"c",<clusters>]` and `[ms,"s",<status>]`, with `t` and `born` in seconds since time 0.
+3. Messages: `[ms,"i",[src,slot,src,slot,...]]` (src 0 Bluesky, 1 Wikipedia; only what the scene draws), `[ms,"c",<clusters>]` and `[ms,"s",<status>]`, with `t` and `born` in seconds since time 0. A cluster carries `name` as in section 3 when the export had an API key: the export names topics on its virtual clock and waits for each answer, so the names are baked into the file and the browser never calls the API. Without a key (or with `--no-names`) the file has no names and the header's `stats.names` is absent or shows 0 calls.
 
 `VITE_REPLAY_URL=replay.ndjson.gz VITE_BASE=/galaxy/ npm run build` (`make replay-build BASE=/galaxy/`) builds a static `dist/` whose `ReplayFeed` (`src/net/replay.ts`) plays the file instead of opening `/ws`: 1x or 4x, looping with topic ids offset per loop. The frontend fetches nothing else at startup.

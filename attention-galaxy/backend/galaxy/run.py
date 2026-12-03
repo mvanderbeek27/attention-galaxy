@@ -23,19 +23,21 @@ from .connectors.base import file_gap_sink  # noqa: E402
 from .connectors.jetstream import JetstreamConnector  # noqa: E402
 from .connectors.wikimedia import WikimediaConnector  # noqa: E402
 from .embed import Embedder  # noqa: E402
+from .namer import namer_from_env  # noqa: E402
 from .rawlog import DEFAULT_RAW_DIR, RawLogWriter  # noqa: E402
 from .replay import ReplayConnector  # noqa: E402
 
 
 def build_app(args: argparse.Namespace):
     embedder = LazyEmbedder(Embedder)
+    namer = namer_from_env()
     if args.replay:
         conn = [ReplayConnector(Path(args.replay), args.hour, args.speed)]
-        return create_app(conn, embedder, mode="replay", rawlog=None)
+        return create_app(conn, embedder, mode="replay", rawlog=None, namer=namer)
     raw_dir = Path(args.raw_dir)
     sink = file_gap_sink(raw_dir / "gaps.ndjson")
     conns = [JetstreamConnector(sink), WikimediaConnector(sink)]
-    return create_app(conns, embedder, mode="live", rawlog=RawLogWriter(raw_dir))
+    return create_app(conns, embedder, mode="live", rawlog=RawLogWriter(raw_dir), namer=namer)
 
 
 def main() -> None:

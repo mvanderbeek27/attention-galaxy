@@ -47,6 +47,8 @@ RESERVOIR = 64          # recent member vectors kept per topic for merge tests
 RADIUS = 100.0
 BACKGROUND_ITEMS = 20000
 MAX_ANCHORS = 8
+KEPT_SAMPLES = 8
+SENT_SAMPLES = 3
 SRC_CODE = {"bluesky": "b", "wikipedia": "w"}
 
 
@@ -178,7 +180,7 @@ class _Topic:
         self.t_size = born
         self.stamps: deque[float] = deque()
         self.recent: deque[tuple[str, frozenset]] = deque(maxlen=RECENT_ITEMS)
-        self.samples: deque[str] = deque(maxlen=3)
+        self.samples: deque[str] = deque(maxlen=KEPT_SAMPLES)
         self.vecs: deque[np.ndarray] = deque(maxlen=RESERVOIR)
         self.vec_terms: deque[frozenset] = deque(maxlen=RESERVOIR)
         self.last_t = born
@@ -683,7 +685,7 @@ class Clusterer:
                 "size": round(t.decayed_size(now), 2),
                 "rate": float(len(t.stamps)),
                 "label": label,
-                "samples": list(t.samples),
+                "samples": list(t.samples)[-SENT_SAMPLES:],
                 "mix": {"b": round(mix["b"] / n, 3) if n else 0.0,
                         "w": round(mix["w"] / n, 3) if n else 0.0},
             })

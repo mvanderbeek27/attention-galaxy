@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useClusters, useFeed } from '../net/hooks'
 import type { Selection } from '../App'
-import { topicColor } from '../galaxy/topicStyle'
+import { topicColor, topicKeywords, topicTitle } from '../galaxy/topicStyle'
 import type { ItemDetail, Translation, WireCluster } from '../net/types'
 
 /** Only http(s) links are rendered as links; anything else is shown as no link. */
@@ -110,10 +110,6 @@ function formatAge(seconds: number): string {
   return m === 0 ? `${h} h ago` : `${h} h ${m} min ago`
 }
 
-function topicTitle(c: Pick<WireCluster, 'label' | 'c'>): string {
-  return c.label.length > 0 ? c.label.join(' · ') : 'New topic'
-}
-
 export function DetailPanel({
   sel,
   onClose,
@@ -186,6 +182,7 @@ export function DetailPanel({
   const b = percent(cluster.mix.b)
   const w = 100 - b
   const title = topicTitle(cluster)
+  const keywords = cluster.name ? topicKeywords(cluster) : ''
 
   return (
     <aside className="detail" aria-label="Selected topic">
@@ -198,6 +195,7 @@ export function DetailPanel({
           ×
         </button>
       </div>
+      {keywords && <p className="detail-keywords">{keywords}</p>}
       <p className="detail-age">
         Formed {formatAge(age)}
         {cluster.state === 'fading' && ' · fading'}
