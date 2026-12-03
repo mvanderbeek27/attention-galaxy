@@ -150,10 +150,6 @@ function buildWisps() {
   return mesh
 }
 
-/**
- * Depth layers between the camera-locked nebula and the data: wisps painted on a world-fixed
- * sphere and sparse dust specks, so orbiting shifts them against the far haze.
- */
 export function NearSky() {
   const { group, wisps, dust } = useMemo(() => {
     const wisps = buildWisps()

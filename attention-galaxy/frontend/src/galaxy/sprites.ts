@@ -20,5 +20,4 @@ const base = import.meta.env.BASE_URL
 export const STAR_SPRITES = sprite(`${base}star-sprites.png`)
 /** 2x2 cells of 256 px, top-left first: spiral, elliptical, barred spiral, edge-on. */
 export const GALAXY_SPRITES = sprite(`${base}galaxy-sprites.png`)
-/** 8x4 cells of 128 px: pulsar flipbook (16 frames, left 4 columns) and accretion disk flipbook (right 4); R body, G driven emission, B glare. */
 export const GATE_SPRITES = sprite(`${base}gate-bodies.png`)

@@ -30,7 +30,7 @@ const GAIN = 0.14
 const FADE_IN = 1.5 // seconds, so the haze settles in rather than popping on load
 
 /**
- * A static nebula behind the stars: an inside-out sphere that follows the camera, so the
+ * The nebula behind the stars, drifting slowly along a baked flow map: an inside-out sphere that follows the camera, so the
  * image sits at infinity, sampled by view direction (no UV seam or pole pinch).
  * It draws first, with no depth test or write, and stays far below the bloom threshold.
  */
