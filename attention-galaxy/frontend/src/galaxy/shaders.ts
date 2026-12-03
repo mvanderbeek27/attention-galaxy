@@ -137,17 +137,23 @@ attribute vec3 aColor;
 attribute float aBoost;
 attribute float aAlpha;   // slot alpha (fades with the topic)
 attribute float aBirth;   // shader-clock time the topic was born, for the one-shot ring
-attribute vec2 aShape;    // x galaxy sprite cell 0..3, y angle (radians)
+attribute vec2 aShape;    // x galaxy sprite cell 0..3, y fixed angle (radians)
+attribute float aSpin;
 varying vec3 vColor;
 varying float vBoost;
 varying float vAlpha;
 varying float vBirth;
 varying vec2 vCell;
 varying vec2 vRot;
+varying vec2 vRotCore;
+const float CORE_LEAD = 0.45;
 void main() {
   vColor = aColor;
   vCell = vec2(mod(aShape.x, 2.0), 1.0 - floor(aShape.x / 2.0)) * 0.5; // uv origin of the cell
-  vRot = vec2(cos(aShape.y), sin(aShape.y));
+  float arms = aShape.y + aSpin;
+  float core = arms + CORE_LEAD * sin(aSpin);
+  vRot = vec2(cos(arms), sin(arms));
+  vRotCore = vec2(cos(core), sin(core));
   vBoost = aBoost;
   vAlpha = aAlpha;
   vBirth = aBirth;
@@ -166,17 +172,22 @@ varying float vAlpha;
 varying float vBirth;
 varying vec2 vCell;
 varying vec2 vRot;
+varying vec2 vRotCore;
 uniform sampler2D uGalaxy;
 void main() {
   vec2 c = gl_PointCoord - 0.5;
   float d = length(c) * 2.0;
   if (d > 1.0) discard;
-  // The topic's galaxy (sprite baked in Blender: R body, G nucleus and knots), turned by its angle.
+  // The topic's galaxy (sprite baked in Blender: R body, G nucleus and knots, B dust lanes), turned by its angle.
   // Sprite content stays inside the inscribed circle, so rotation never reaches the cell's corners.
-  c = mat2(vRot.x, vRot.y, -vRot.y, vRot.x) * vec2(c.x, -c.y);
-  vec2 g = texture2D(uGalaxy, vCell + (c + 0.5) * 0.5).rg;
+  vec2 flipped = vec2(c.x, -c.y);
+  vec2 cArms = mat2(vRot.x, vRot.y, -vRot.y, vRot.x) * flipped;
+  vec2 cCore = mat2(vRotCore.x, vRotCore.y, -vRotCore.y, vRotCore.x) * flipped;
+  vec2 g = texture2D(uGalaxy, vCell + (cArms + 0.5) * 0.5).rb;
+  float core = texture2D(uGalaxy, vCell + (cCore + 0.5) * 0.5).g;
+  float lane = g.y;
   // A faint wide haze under the galaxy keeps small topics visible from afar.
-  float a = (g.r * 0.30 + g.g * 0.14 + exp(-d * d * 4.5) * 0.05) * vBoost;
+  float a = (g.x * (1.0 - 0.6 * lane) * 0.30 + core * (1.0 - 0.4 * lane) * 0.14 + exp(-d * d * 4.5) * 0.05) * vBoost;
   // Birth: one soft ring expanding once over 2.5 s. Skipped for reduced motion.
   float age = uTime - vBirth;
   float ring = 0.0;
@@ -184,7 +195,7 @@ void main() {
     float p = age / 2.5;
     ring = smoothstep(0.09, 0.0, abs(d - (0.2 + 0.75 * p))) * (1.0 - p) * 0.3;
   }
-  vec3 col = mix(vColor, vec3(1.0), g.g * 0.5);
+  vec3 col = mix(vColor, vec3(1.0), core * 0.5);
   gl_FragColor = vec4(mix(col, vec3(1.0), min(1.0, ring * 3.0)), (a + ring) * vAlpha);
 }
 `
@@ -261,6 +272,49 @@ void main() {
   }
   if (a <= 0.003) discard;
   gl_FragColor = vec4(uColor, a);
+}
+`
+
+export const GATE_VERT = /* glsl */ `
+uniform float uScale;
+uniform float uWorldSize;
+attribute float aKind;
+varying float vKind;
+void main() {
+  vKind = aKind;
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  gl_PointSize = clamp(uWorldSize * uScale / -mv.z, 6.0, 256.0);
+  gl_Position = projectionMatrix * mv;
+}
+`
+
+export const GATE_FRAG = /* glsl */ `
+uniform sampler2D uSheet;
+uniform float uTime;
+uniform float uReduced;
+uniform vec2 uDrive;
+varying float vKind;
+const float FRAMES = 16.0;
+const vec3 BLUESKY = vec3(0.290, 0.639, 1.0);
+const vec3 WIKIPEDIA = vec3(0.961, 0.690, 0.255);
+vec3 sheetFrame(float f, vec2 pc) {
+  vec2 cell = vec2(mod(f, 4.0) + step(0.5, vKind) * 4.0, floor(f / 4.0));
+  return texture2D(uSheet, vec2((cell.x + pc.x) / 8.0, 1.0 - (cell.y + pc.y) / 4.0)).rgb;
+}
+void main() {
+  vec2 pc = clamp(gl_PointCoord, 0.02, 0.98);
+  float period = vKind < 0.5 ? 5.0 : 9.0;
+  float t = uReduced > 0.5 ? 0.0 : fract(uTime / period) * FRAMES;
+  float f0 = floor(t);
+  vec3 s = mix(sheetFrame(f0, pc), sheetFrame(mod(f0 + 1.0, FRAMES), pc), t - f0);
+  float drive = vKind < 0.5 ? uDrive.x : uDrive.y;
+  vec3 tint = vKind < 0.5 ? BLUESKY : WIKIPEDIA;
+  float glow = s.r * (0.5 + 0.5 * drive) + s.g * (0.1 + 0.9 * drive);
+  float flare = s.b * (0.25 + 0.75 * drive);
+  vec3 col = mix(tint, vec3(1.0), min(1.0, flare * 0.7 + s.r * 0.2));
+  float a = min(1.0, glow + flare * 0.55) * (0.4 + 0.6 * drive);
+  if (a <= 0.003) discard;
+  gl_FragColor = vec4(col, a);
 }
 `
 
