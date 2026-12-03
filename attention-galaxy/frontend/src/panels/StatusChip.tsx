@@ -36,6 +36,7 @@ const REMOVED_LABELS: [string, string][] = [
   ['spam', 'spam'],
   ['bot', 'bot floods'],
   ['short', 'too short'],
+  ['nsfw', 'adult content'],
 ]
 
 /** Secondary numbers, kept out of the main line (progressive disclosure). */
