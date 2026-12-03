@@ -19,6 +19,7 @@ export function topicTitle(c: Pick<WireCluster, 'label' | 'name'>): string {
 }
 
 export const topicColor = (slot: number): string => TOPIC_COLORS[slot % TOPIC_COLORS.length]
+export const SHAPE_SPIN = [1, 0.15, 1, 0] as const
 export const topicShape = (slot: number): number => slot % SHAPE_COUNT
 /** Golden-angle steps, so neighbouring slots never sit at similar angles. */
 export const topicAngle = (slot: number): number => (slot * 2.399963) % (2 * Math.PI)
