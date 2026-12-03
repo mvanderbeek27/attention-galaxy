@@ -10,6 +10,13 @@ import { Marker } from './Marker'
 import { ParticleField } from './ParticleField'
 import { SceneRig } from './SceneRig'
 import { Stars } from './Stars'
+import { SCENERY_ON } from './scenery'
+import { NearSky } from './NearSky'
+import { GalacticDisk } from './GalacticDisk'
+import { GasClouds } from './GasClouds'
+import { AsteroidBelt } from './AsteroidBelt'
+import { GateBodies } from './GateBodies'
+import { Comets } from './Comets'
 import { GATE_BLUESKY, GATE_WIKIPEDIA, applyClusters, runtime } from './runtime'
 
 function useReducedMotion(): void {
@@ -56,9 +63,19 @@ export function GalaxyScene({
       <FrameLimiter />
       {EFFECTS_ON && <Effects />}
       {BACKDROP_ON && <Backdrop />}
+      {SCENERY_ON && <NearSky />}
+
+      {SCENERY_ON && <GalacticDisk />}
+
+      {SCENERY_ON && <GasClouds />}
+
+      {SCENERY_ON && <AsteroidBelt />}
       <Stars />
       <ParticleField />
       <ClusterGlows clusters={snapshot?.clusters ?? []} selected={selected} />
+      <GateBodies />
+
+      <Comets />
       <Marker mode="gateRound" color="#4aa3ff" fixed={GATE_BLUESKY} size={26} />
       <Marker mode="gateDiamond" color="#f5b041" fixed={GATE_WIKIPEDIA} size={26} />
       <Marker mode="spike" color="#ffffff" />
