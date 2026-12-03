@@ -163,14 +163,17 @@ export function Collisions() {
     return { mesh: m, pool: createPool() }
   }, [])
 
-  useEffect(
-    () =>
-      loadDataTexture('Collisions', ATLAS_URL, (texture) => {
-        ;(mesh.material as ShaderMaterial).uniforms.uMap.value = texture
-        pool.ready = true
-      }),
-    [mesh, pool],
-  )
+  useEffect(() => {
+    const stop = loadDataTexture('Collisions', ATLAS_URL, (texture) => {
+      ;(mesh.material as ShaderMaterial).uniforms.uMap.value = texture
+      pool.ready = true
+    })
+    return () => {
+      pool.ready = false
+      pool.active.fill(0)
+      stop()
+    }
+  }, [mesh, pool])
 
   useEffect(
     () => () => {
