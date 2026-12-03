@@ -66,7 +66,48 @@ _Agent B fills this section._
 
 ## Gas clouds and galactic disk
 
-_Agent C fills this section._
+Two faint, slow pieces of scenery, both drawn with additive or premultiplied blends below the bloom
+threshold and skipped by `?scenery=0` / `?bg=0`.
+
+### `clouds.blend` → `frontend/public/gas-clouds.webp` (`src/galaxy/GasClouds.tsx`)
+
+Six cloud shapes in a 3×2 atlas of 256 px cells, top-left first: pillar, bubble shell, wispy wing,
+dark globule, filaments, hazy blob with a dust lane. `clouds.py` builds each as a volume (noise-shaped
+density in a sphere, seen through an orthographic camera) and renders three Cycles passes on the
+CPU: emission, a warm-weighted emission, and transmittance through an absorbing volume on a white
+world. It combines them into an RGB data WebP (quality 92): R = emission (each cell normalised to 0.95), G =
+dust opacity (1 - transmittance), B = emission times a warm/cool mix (the shader divides B by R to
+get the mix). Content stays inside each cell's inscribed circle, so the app rotates it freely.
+
+```bash
+~/.cache/galaxy-bake/bake.sh --factory-startup --python attention-galaxy/assets/clouds.py
+```
+
+It takes about 4 minutes on the laptop. Knobs are `SAMPLES`, `EMIT_SCALE`, `ABSORB_SCALE` and the
+per-shape functions in `clouds.py`. In the app, `CLOUDS` in `GasClouds.tsx` lists the eight
+billboards (direction, distance 500 to 820, size, cell, two tints, gain, dust, spin direction),
+`EMISSION_GAIN` and `DUST_STRENGTH` set the overall strength. One instanced draw uses premultiplied
+blending (`ONE, ONE_MINUS_SRC_ALPHA`): the colour adds light and the alpha darkens what was drawn
+before it. The clouds draw at `renderOrder -0.5`, after the nebula and before stars and data, so dust
+darkens the nebula but stars (renderOrder 0) still draw over it. Each cloud turns once per 600 s
+(sign alternates) and fades out as the camera comes within about 0.3 to 0.85 of its size.
+
+### `disk.blend` → `frontend/public/galactic-disk.webp` (`src/galaxy/GalacticDisk.tsx`)
+
+A top-down two-arm spiral on plain nodes (log-spiral cosine phase, noise clumps, dust lanes offset
+from the arms), 1024², emission plane through an orthographic camera, `Raw` view transform. R is
+the disk light with the dust lanes cut out, G is the bulge. A horizontal plane of radius 260 shows
+it additively with no depth write, spinning once per 600 s; the shader fades the centre to 40% and
+fades to nothing as the view goes edge-on. Re-bake in a few seconds:
+
+```bash
+~/.cache/galaxy-bake/bake.sh --factory-startup --python attention-galaxy/assets/disk.py
+```
+
+Knobs: `ARMS` and `WIND` in `disk.py`; `ARM_GAIN`, `BULGE_GAIN` and the two tints in the component.
+
+Gotcha: `--factory-startup` brings the default cube and light into the scene, so `disk.py` deletes
+every object first.
 
 ## Asteroid belt
 
