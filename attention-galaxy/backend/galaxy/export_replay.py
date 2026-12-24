@@ -132,11 +132,11 @@ class Builder:
         if k is not None:
             return k
         it = self.hub.buffer.get(item_id)
-        if it is None:
+        if it is None or it.source == "bluesky":
             return None
         k = format(len(self.keys), "x")
         self.keys[item_id] = k
-        self.samples[k] = {"s": "b" if it.source == "bluesky" else "w", "x": it.text[:MAX_TEXT_CHARS],
+        self.samples[k] = {"s": "w", "x": it.text[:MAX_TEXT_CHARS],
                            "l": it.lang, "u": it.url, "t": int(it.ts_event)}
         return k
 

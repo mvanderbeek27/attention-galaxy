@@ -3,6 +3,7 @@ import { useClusters, useFeed } from '../net/hooks'
 import type { Selection } from '../App'
 import { topicColor, topicKeywords, topicTitle } from '../galaxy/topicStyle'
 import type { ItemDetail, Translation, WireCluster } from '../net/types'
+import { replayUrl } from '../net/replay'
 
 /** Only http(s) links are rendered as links; anything else is shown as no link. */
 function safeUrl(url: string | null): string | null {
@@ -221,7 +222,7 @@ export function DetailPanel({
         </div>
       </div>
       <h3>Recent items</h3>
-      {sampleIds.length === 0 && <p className="muted">No samples yet.</p>}
+      {sampleIds.length === 0 && <p className="muted">{replayUrl() ? 'This recording doesn’t include Bluesky post text.' : 'No samples yet.'}</p>}
       <ul className="samples">
         {items.map((it) => {
           const href = safeUrl(it.url)

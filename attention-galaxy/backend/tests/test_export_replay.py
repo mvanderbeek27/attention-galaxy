@@ -10,10 +10,10 @@ class NoEmbedder:
         raise AssertionError
 
 
-def make_builder(keep_every=1):
+def make_builder(keep_every=1, source="wikipedia"):
     hub = Hub(Config(), [], NoEmbedder(), "replay", None)
     for i in range(4):
-        hub.buffer[f"bsky:{i}"] = Item(f"bsky:{i}", "bluesky", "post", 1.0, 1.0, f"post {i}", "en", f"http://x/{i}", {})
+        hub.buffer[f"bsky:{i}"] = Item(f"bsky:{i}", source, "post", 1.0, 1.0, f"post {i}", "en", f"http://x/{i}", {})
     clock = VirtualClock()
     return Builder(hub, clock, keep_every), clock
 
@@ -39,6 +39,14 @@ def test_messages_before_first_clusters_are_dropped_and_times_are_relative():
     assert msg["t"] == 0 and msg["clusters"][0]["born"] == -5 and msg["clusters"][0]["pos"] == [1.23, 2.35, 3.46]
     assert json.loads(b.body[1]) == [400, "i", [1, -1]]
     assert b.samples["0"]["x"] == "post 0"
+
+
+def test_bluesky_text_and_links_are_never_stored():
+    b, clock = make_builder(source="bluesky")
+    clock.now = 100.0
+    b.push(cluster_msg(100.0, ["bsky:0", "bsky:1"]))
+    assert b.samples == {}
+    assert json.loads(b.body[0])[2]["clusters"][0]["samples"] == []
 
 
 def test_samples_are_held_between_refreshes():
